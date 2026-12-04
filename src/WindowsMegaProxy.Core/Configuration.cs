@@ -24,6 +24,11 @@ public sealed class Settings
     public bool SystemAllowIpv6 { get; set; }
     public bool BypassLan { get; set; } = true;
     public bool AutoConnect { get; set; }
+    public bool NightlyUpdates { get; set; }
+    public bool AutoInstallStableUpdates { get; set; }
+    public bool AutoInstallNightlyUpdates { get; set; }
+    public bool InstallStableUpdatesWhileConnected { get; set; }
+    public bool InstallNightlyUpdatesWhileConnected { get; set; }
     public bool ResetExistingTcpConnections { get; set; }
     public bool? LaunchAtSignIn { get; set; }
     public int LogSizeMb { get; set; } = 5;

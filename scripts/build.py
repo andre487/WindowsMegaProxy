@@ -1,5 +1,6 @@
 import argparse
 import ctypes as ct
+import os
 import shutil
 import tempfile
 from ctypes import wintypes as wt
@@ -54,7 +55,8 @@ def main(dev=False, app_only=False):
                     build_launcher(staging, dev=dev)
                 else:
                     dotnet("publish", str(ROOT / f"src/{project}/{project}.csproj"), "-c", "Release", "-r", "win-x64",
-                           *publish_options(dev=dev and output == "app"), "-o", staging, "--nologo", f"-p:MegaProxyDev={str(dev).lower()}")
+                           *publish_options(dev=dev and output == "app"),
+                           *(["-p:Version=" + os.environ["MEGAPROXY_NIGHTLY_VERSION"]] if "MEGAPROXY_NIGHTLY_VERSION" in os.environ else []), "-o", staging, "--nologo", f"-p:MegaProxyDev={str(dev).lower()}")
                 # Replace only after a successful publish; discard obsolete bundled runtimes.
                 if destination.exists():
                     shutil.rmtree(destination)

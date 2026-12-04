@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -12,6 +13,7 @@ namespace WindowsMegaProxy;
 
 public sealed record AppUpdateState
 {
+    public bool Nightly { get; init; }
     public DateTimeOffset LastCheck { get; init; }
     public int FailedChecks { get; init; }
     public byte[]? DownloadedManifest { get; init; }
@@ -109,45 +111,32 @@ public sealed class AppUpdateManager : IDisposable
         Changed?.Invoke();
     }
 
-    public async Task CheckAsync(CancellationToken token, bool download = false, HttpClient? transport = null)
+    public async Task CheckAsync(CancellationToken token, bool download = false, HttpClient? transport = null, bool nightly = false)
     {
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             this.transport = transport;
             await InitializeCoreAsync(token).ConfigureAwait(false);
+            if (State.Nightly != nightly)
+            {
+                Package = null; downloaded = null; ClearFiles(false);
+                State = new() { Nightly = nightly };
+            }
             State = State with { LastCheck = now() };
             ErrorKey = null; Progress = 0; StatusKey = "Checking for updates…"; Changed?.Invoke();
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromMinutes(15));
             try
             {
-                byte[] releaseBytes = await GetBytesAsync(new Uri($"https://api.github.com/repos/{AppUpdateTrust.Repository}/releases/latest"), 2 * 1024 * 1024, deadline.Token).ConfigureAwait(false);
-                using var release = JsonDocument.Parse(releaseBytes);
-                var root = release.RootElement;
-                string tag = root.GetProperty("tag_name").GetString()!;
-                if (!tag.StartsWith('v') || root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean()) throw new UpdateUnavailableException();
-                Version version = AppUpdateTrust.ParseVersion(tag[1..]);
-                if (version <= new Version(currentVersion.Major, currentVersion.Minor, Math.Max(0, currentVersion.Build)))
+                var package = await FetchPackageAsync(nightly, deadline.Token).ConfigureAwait(false);
+                if (!AppUpdateTrust.IsNewer(package.Version, currentVersion))
                 {
                     Package = null; downloaded = null; ClearFiles(false); State = State with { Manifest = null, Signature = null, DownloadedManifest = null, DownloadedSignature = null, FailedChecks = 0 };
                     StatusKey = "The application is up to date.";
                     return;
                 }
-                var assets = root.GetProperty("assets").EnumerateArray().ToArray();
-                Uri Asset(string name)
-                {
-                    var matches = assets.Where(asset => asset.GetProperty("name").GetString() == name).ToArray();
-                    if (matches.Length != 1 || matches[0].GetProperty("state").GetString() != "uploaded") throw new UpdateUnavailableException();
-                    string expected = AppUpdateTrust.AssetUrl(tag, name);
-                    if (matches[0].GetProperty("browser_download_url").GetString() != expected) throw new InvalidDataException("Invalid update asset URL.");
-                    return new Uri(expected);
-                }
-                byte[] manifest = await GetBytesAsync(Asset("update-manifest.json"), 1024 * 1024, deadline.Token).ConfigureAwait(false);
-                byte[] signature = await GetBytesAsync(Asset("update-manifest.sig"), 64, deadline.Token).ConfigureAwait(false);
-                var package = await Task.Run(() => AppUpdateTrust.Verify(manifest, signature, key), deadline.Token).ConfigureAwait(false);
-                if ("v" + package.Version != tag) throw new InvalidDataException("Release and update versions differ.");
-                _ = Asset(package.FileName);
+                byte[] manifest = package.Manifest, signature = package.Signature;
                 bool cached = false;
                 if (downloaded?.Sha256 == package.Sha256 && File.Exists(InstallerPath))
                 {
@@ -185,6 +174,48 @@ public sealed class AppUpdateManager : IDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception error) { ReportFailure(error); }
         finally { this.transport = null; gate.Release(); Changed?.Invoke(); }
+    }
+
+    private async Task<AppUpdatePackage> FetchPackageAsync(bool nightly, CancellationToken token)
+    {
+        if (nightly)
+        {
+            byte[] reference = await GetBytesAsync(new Uri($"https://api.github.com/repos/{AppUpdateTrust.Repository}/git/ref/heads/published/github-nightly"), 65536, token).ConfigureAwait(false);
+            using var document = JsonDocument.Parse(reference);
+            string sha = document.RootElement.GetProperty("object").GetProperty("sha").GetString()!;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(sha, "^[a-f0-9]{40}$")) throw new InvalidDataException("Invalid Nightly index revision.");
+            byte[] index = await GetBytesAsync(new Uri($"https://raw.githubusercontent.com/{AppUpdateTrust.Repository}/{sha}/nightly.json"), 2 * 1024 * 1024, token).ConfigureAwait(false);
+            using var contents = JsonDocument.Parse(index);
+            var nightlyPackage = AppUpdateTrust.Verify(contents.RootElement.GetProperty("manifest").GetBytesFromBase64(), contents.RootElement.GetProperty("signature").GetBytesFromBase64(), key);
+            if (!nightlyPackage.Nightly) throw new InvalidDataException("Expected a signed Nightly update.");
+            string run = nightlyPackage.Url.Split('/')[7];
+            byte[] artifacts = await GetBytesAsync(new Uri($"https://api.github.com/repos/{AppUpdateTrust.Repository}/actions/runs/{run}/artifacts?per_page=100"), 1024 * 1024, token).ConfigureAwait(false);
+            using var listing = JsonDocument.Parse(artifacts);
+            var installers = listing.RootElement.GetProperty("artifacts").EnumerateArray().Where(item => item.GetProperty("name").GetString() == "nightly").ToArray();
+            if (installers.Length != 1 || installers[0].GetProperty("expired").GetBoolean()) throw new UpdateUnavailableException();
+            return nightlyPackage;
+        }
+        byte[] releaseBytes = await GetBytesAsync(new Uri($"https://api.github.com/repos/{AppUpdateTrust.Repository}/releases/latest"), 2 * 1024 * 1024, token).ConfigureAwait(false);
+        using var release = JsonDocument.Parse(releaseBytes);
+        var root = release.RootElement;
+        string tag = root.GetProperty("tag_name").GetString()!;
+        if (!tag.StartsWith('v') || root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean()) throw new UpdateUnavailableException();
+        _ = AppUpdateTrust.ParseVersion(tag[1..]);
+        var assets = root.GetProperty("assets").EnumerateArray().ToArray();
+        Uri Asset(string name)
+        {
+            var matches = assets.Where(asset => asset.GetProperty("name").GetString() == name).ToArray();
+            if (matches.Length != 1 || matches[0].GetProperty("state").GetString() != "uploaded") throw new UpdateUnavailableException();
+            string expected = AppUpdateTrust.AssetUrl(tag, name);
+            if (matches[0].GetProperty("browser_download_url").GetString() != expected) throw new InvalidDataException("Invalid update asset URL.");
+            return new Uri(expected);
+        }
+        byte[] manifest = await GetBytesAsync(Asset("update-manifest.json"), 1024 * 1024, token).ConfigureAwait(false);
+        byte[] signature = await GetBytesAsync(Asset("update-manifest.sig"), 64, token).ConfigureAwait(false);
+        var package = await Task.Run(() => AppUpdateTrust.Verify(manifest, signature, key), token).ConfigureAwait(false);
+        if (package.Nightly || "v" + package.Version != tag) throw new InvalidDataException("Release and update versions differ.");
+        _ = Asset(package.FileName);
+        return package;
     }
 
     public void ReportFailure(Exception error)
@@ -227,8 +258,8 @@ public sealed class AppUpdateManager : IDisposable
     {
         for (int redirect = 0; redirect < 6; redirect++)
         {
-            if (uri.Scheme != "https" || uri.UserInfo.Length != 0 || uri.Port != 443 || uri.Host is not
-                ("api.github.com" or "github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com" or "github-releases.githubusercontent.com"))
+            if (uri.Scheme != "https" || uri.UserInfo.Length != 0 || uri.Port != 443 || (uri.Host is not
+                ("nightly.link" or "raw.githubusercontent.com" or "productionresultssa0.blob.core.windows.net" or "api.github.com" or "github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com" or "github-releases.githubusercontent.com") && !System.Text.RegularExpressions.Regex.IsMatch(uri.Host, @"^productionresults[a-z0-9]+\.blob\.core\.windows\.net$")))
                 throw new InvalidDataException("Untrusted update download URL.");
             HttpResponseMessage response;
             for (int attempt = 0; ; attempt++)
@@ -277,6 +308,42 @@ public sealed class AppUpdateManager : IDisposable
     private async Task DownloadAsync(AppUpdatePackage package, CancellationToken token)
     {
         using var response = await GetAsync(new Uri(package.Url), token).ConfigureAwait(false);
+        if (package.Nightly)
+        {
+            string archivePath = InstallerPath + ".zip.part";
+            try
+            {
+                await using (var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
+                await using (var target = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous))
+                {
+                    byte[] buffer = new byte[65536]; long total = 0; int read;
+                    while ((read = await source.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+                    {
+                        total += read;
+                        if (total > package.Size + 1024 * 1024) throw new InvalidDataException("Nightly archive is too large.");
+                        await target.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                    }
+                }
+                using (var archive = ZipFile.OpenRead(archivePath))
+                {
+                    if (archive.Entries.Count != 1 || archive.Entries[0].FullName != package.FileName || archive.Entries[0].Length != package.Size)
+                        throw new InvalidDataException("Invalid Nightly archive.");
+                    await using var source = archive.Entries[0].Open();
+                    await using var target = new FileStream(InstallerPath + ".part", FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous);
+                    byte[] buffer = new byte[65536]; long total = 0; int read;
+                    while ((read = await source.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+                    {
+                        total += read;
+                        if (total > package.Size) throw new InvalidDataException("Nightly installer exceeds its signed size.");
+                        await target.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                    }
+                }
+                await AppUpdateTrust.VerifyInstallerAsync(InstallerPath + ".part", package, token).ConfigureAwait(false);
+                File.Move(InstallerPath + ".part", InstallerPath, overwrite: true);
+                return;
+            }
+            finally { File.Delete(archivePath); }
+        }
         if (response.Content.Headers.ContentLength is long length && length != package.Size) throw new InvalidDataException("Invalid update download size.");
         await using (var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
         await using (var target = new FileStream(InstallerPath + ".part", FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous))

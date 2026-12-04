@@ -17,6 +17,8 @@ public partial class MainWindow
     private Task updateOperation = Task.CompletedTask;
     private bool checkingAppUpdate, installingAppUpdate, changingUpdatePreference;
     private string? updateNoticeVersion;
+    private string? automaticInstallAttempt;
+    private bool automaticUpdateHandedOff;
 
     private void UpdateAppUpdatesView()
     {
@@ -24,10 +26,16 @@ public partial class MainWindow
         changingUpdatePreference = true;
         AutomaticUpdatesBox.IsChecked = AppUpdatePolicy.Enabled(settings);
         UpdatesThroughProxyBox.IsChecked = AppUpdatePolicy.ThroughProxy(settings);
+        NightlyUpdatesBox.IsChecked = settings.NightlyUpdates;
+        AutoInstallUpdatesBox.IsChecked = settings.NightlyUpdates ? settings.AutoInstallNightlyUpdates : settings.AutoInstallStableUpdates;
+        InstallUpdatesConnectedBox.IsChecked = settings.NightlyUpdates ? settings.InstallNightlyUpdatesWhileConnected : settings.InstallStableUpdatesWhileConnected;
         changingUpdatePreference = false;
         AutomaticUpdatesBox.IsEnabled = canEdit && !quitting && !settingsLoading;
         UpdatesThroughProxyBox.IsEnabled = AutomaticUpdatesBox.IsEnabled && !checkingAppUpdate;
-        InstalledVersionText.Text = Ui.F("Installed version: {0}", AppUpdateTrust.CurrentVersion.ToString(3));
+        NightlyUpdatesBox.IsEnabled = UpdatesThroughProxyBox.IsEnabled;
+        AutoInstallUpdatesBox.IsEnabled = AutomaticUpdatesBox.IsEnabled;
+        InstallUpdatesConnectedBox.IsEnabled = AutoInstallUpdatesBox.IsEnabled && AutoInstallUpdatesBox.IsChecked == true;
+        InstalledVersionText.Text = Ui.F("Installed version: {0}", AppUpdateTrust.DisplayVersion(AppUpdateTrust.CurrentVersion));
         string status = installingAppUpdate ? "Preparing update…" : appUpdates?.StatusKey ?? "Update files are unavailable.";
         if (!installingAppUpdate && !checkingAppUpdate && appUpdates?.Ready != true && scheduledAppUpdate is null && AppUpdatePolicy.ThroughProxy(settings) && (engine?.Running != true || !engine.HasProbeProfile))
             status = "Connect MegaProxy to check or download updates through the proxy.";
@@ -44,7 +52,7 @@ public partial class MainWindow
         UpdateVersionText.Text = available ? Ui.F("Available version: {0}", offeredVersion!) : "";
         UpdateVersionText.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
         UpdateReleaseLinkText.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
-        UpdateReleaseLink.NavigateUri = available ? new Uri($"https://github.com/{AppUpdateTrust.Repository}/releases/tag/v{offeredVersion}") : null;
+        UpdateReleaseLink.NavigateUri = available ? new Uri(appUpdates?.Package?.ChangelogUrl ?? $"https://github.com/{AppUpdateTrust.Repository}/releases") : null;
         DownloadUpdateButton.Visibility = (newerDownload || (scheduledAppUpdate?.When == "failed" && appUpdates?.Package is not null)) && appUpdates?.Ready != true ? Visibility.Visible : Visibility.Collapsed;
         DownloadUpdateButton.IsEnabled = scheduledAppUpdate?.FilesQueued != true && scheduledAppUpdate?.When is not ("now" or "applying") && !checkingAppUpdate && !installingAppUpdate && !quitting;
         InstallUpdateButton.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
@@ -67,7 +75,24 @@ public partial class MainWindow
             var updated = CaptureSettings();
             updated.WindowsOptions[AppUpdatePolicy.Option] = AutomaticUpdatesBox.IsChecked == true;
             updated.WindowsOptions[AppUpdatePolicy.ProxyOption] = UpdatesThroughProxyBox.IsChecked == true;
+            if (sender == NightlyUpdatesBox) updated.NightlyUpdates = NightlyUpdatesBox.IsChecked == true;
+            else
+            {
+                if (updated.NightlyUpdates)
+                {
+                    updated.AutoInstallNightlyUpdates = AutoInstallUpdatesBox.IsChecked == true;
+                    updated.InstallNightlyUpdatesWhileConnected = InstallUpdatesConnectedBox.IsChecked == true;
+                }
+                else
+                {
+                    updated.AutoInstallStableUpdates = AutoInstallUpdatesBox.IsChecked == true;
+                    updated.InstallStableUpdatesWhileConnected = InstallUpdatesConnectedBox.IsChecked == true;
+                }
+                if (sender == AutoInstallUpdatesBox && AutoInstallUpdatesBox.IsChecked == true) updated.WindowsOptions[AppUpdatePolicy.Option] = true;
+            }
+            automaticInstallAttempt = null;
             await CommitSettingsAsync(updated);
+            if (sender == NightlyUpdatesBox) await RunAppUpdateCheckAsync(manual: true);
         }
         catch (Exception error) { ShowError(error); UpdateAppUpdatesView(); }
     }
@@ -86,6 +111,7 @@ public partial class MainWindow
         {
             updateOperation = CheckAppUpdatesCoreAsync(manual, download);
             await updateOperation;
+            if (automaticUpdateHandedOff && !quitting) await QuitAsync();
         }
         catch (OperationCanceledException) when (updatesStopping.IsCancellationRequested) { }
         catch (Exception error) { if (!quitting) appUpdates.ReportFailure(error); }
@@ -100,10 +126,12 @@ public partial class MainWindow
             scheduledAppUpdate = await Task.Run(PendingAppUpdate.Read, updatesStopping.Token);
             if (scheduledAppUpdate?.When is "now" or "applying") { UpdateAppUpdatesView(); return; }
         }
-        if (!manual && !appUpdates!.CheckDue) return;
+        bool autoDownload = appUpdates!.Package is not null && !appUpdates.Ready && appUpdates.State.FailedChecks == 0 && AppUpdatePolicy.AutoInstall(settings);
+        if (!manual && !autoDownload && !appUpdates!.CheckDue && appUpdates.State.Nightly == settings.NightlyUpdates &&
+            !(appUpdates.Ready && AppUpdatePolicy.CanAutoInstall(settings, connection.State))) return;
         await appUpdates!.InitializeAsync(updatesStopping.Token);
         if (!manual && (!settingsReady || !AppUpdatePolicy.Enabled(settings))) return;
-        if (manual || appUpdates.CheckDue)
+        if (manual || autoDownload || appUpdates.CheckDue || appUpdates.State.Nightly != settings.NightlyUpdates)
         {
             if (AppUpdatePolicy.ThroughProxy(settings) && (engine?.Running != true || !engine.HasProbeProfile))
             {
@@ -115,9 +143,28 @@ public partial class MainWindow
                 return;
             }
             using var transport = AppUpdatePolicy.ThroughProxy(settings) ? engine!.CreateProbeClient(true) : null;
-            await appUpdates.CheckAsync(updatesStopping.Token, download, transport);
+            await appUpdates.CheckAsync(updatesStopping.Token, download || AppUpdatePolicy.AutoInstall(settings), transport, settings.NightlyUpdates);
         }
         if (quitting || channelConflictPending || appUpdates.Package is null) return;
+        if (appUpdates.Package.Nightly != settings.NightlyUpdates) return;
+        if (appUpdates.Ready && canEdit && !AppIdentity.IsDev && automaticUpdateChecks && scheduledAppUpdate is null &&
+            StartupConfiguration.IsElevated && AppUpdatePolicy.CanAutoInstall(settings, connection.State) &&
+            automaticInstallAttempt != appUpdates.Package.Sha256)
+        {
+            await FlushSettingsFormAsync();
+            await FlushSettingsAsync();
+            if (!AppUpdatePolicy.CanAutoInstall(settings, connection.State) || appUpdates.Package.Nightly != settings.NightlyUpdates || quitting || channelConflictPending) return;
+            automaticInstallAttempt = appUpdates.Package.Sha256;
+            installingAppUpdate = true; SetBusy(busy);
+            try
+            {
+                WriteLog("Automatic application update installation requested.");
+                await installAppUpdate("now");
+                automaticUpdateHandedOff = true;
+            }
+            finally { if (!automaticUpdateHandedOff) { installingAppUpdate = false; SetBusy(busy); } }
+            return;
+        }
         bool visible = IsVisible && Sections.SelectedItem == SettingsTab && settingsPage == "updates";
         if (visible) await appUpdates.MarkNotificationAsync(true, updatesStopping.Token);
         else if ((manual || AppUpdatePolicy.Enabled(settings)) && appUpdates.NotificationDue)

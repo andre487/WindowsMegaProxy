@@ -1,4 +1,9 @@
 {
+    "Use Nightly builds": "Использовать Nightly-сборки",
+    "Nightly builds contain unreleased changes and are available for 30 days. Switching to Stable waits for a newer stable release.": "Nightly-сборки содержат ещё не выпущенные изменения и доступны 30 дней. При переходе на Stable приложение дождётся более нового стабильного релиза.",
+    "Automatically download and install updates for this channel": "Автоматически скачивать и устанавливать обновления этого канала",
+    "Allow installation while connected": "Разрешить установку при активном подключении",
+    "Installation restarts MegaProxy. While it updates, connections use the system route. Windows may require confirmation; the computer is never restarted automatically.": "Установка перезапускает MegaProxy. Во время обновления соединения идут по системному маршруту. Windows может запросить подтверждение; компьютер автоматически не перезагружается.",
     "Block IPv6 when disabled in MegaProxy": "Блокировать IPv6 при отключении в MegaProxy",
     "May block local IPv6 connections (::1). Turn off to retain loopback; IPv6 traffic through MegaProxy remains blocked. Applies after reconnection.": "Может блокировать локальные IPv6-соединения (::1). Отключите для сохранения loopback; IPv6-трафик через MegaProxy останется заблокирован. Применяется после переподключения.",
     "Enable IPv6 destinations": "Разрешить подключения к IPv6-адресам",

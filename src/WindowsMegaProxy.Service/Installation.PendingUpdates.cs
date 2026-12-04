@@ -146,7 +146,7 @@ public static partial class Installation
             if (state is null) throw new InvalidDataException("Missing update state.");
             var prepared = new PreparedUpdate(state, mode, when);
             var package = VerifyPrepared(prepared);
-            if (AppUpdateTrust.ParseVersion(package.Version) < AppUpdateTrust.ParseVersion(AppUpdateTrust.CurrentVersion.ToString(3)) || (previous is null && !AppUpdateTrust.IsNewer(package.Version, AppUpdateTrust.CurrentVersion)))
+            if (AppUpdateTrust.ParseVersion(package.Version) < AppUpdateTrust.ParseVersion(AppUpdateTrust.DisplayVersion(AppUpdateTrust.CurrentVersion)) || (previous is null && !AppUpdateTrust.IsNewer(package.Version, AppUpdateTrust.CurrentVersion)))
                 throw new InvalidDataException("Updates cannot downgrade this version.");
             if (previous is null || state != previous.State)
             {
@@ -329,7 +329,7 @@ public static partial class Installation
                     catch (Exception error) when (error is IOException or System.Security.Cryptography.CryptographicException)
                     { UpdateLog(false, "Early-boot file replacement was incomplete; restoring from the verified installer: " + error.Message); }
                 }
-                if (!filesApplied && AppUpdateTrust.ParseVersion(package.Version) >= new Version(installed.Major, installed.Minor, Math.Max(0, installed.Build)))
+                if (!filesApplied && AppUpdateTrust.CompareVersion(package.Version, installed) >= 0)
                 {
                     string target = Path.Combine(UpdateDirectory(root), "setup.exe");
                     target = await VerifiedStagedInstallerAsync(target, package);
