@@ -285,6 +285,17 @@ public static partial class Installation
         return 0;
     }
 
+    private static async Task WaitForSetupAsync(Process setup)
+    {
+        try { await setup.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(30)); }
+        catch (System.TimeoutException)
+        {
+            if (!setup.HasExited) setup.Kill(entireProcessTree: true);
+            await setup.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            throw new IOException("The update installer timed out.");
+        }
+    }
+
     private static async Task<int> RunStagedUpdateAsync()
     {
         if (!StartupConfiguration.IsElevated || AppIdentity.IsDev) throw new UnauthorizedAccessException("Applying staged updates requires administrator approval.");
@@ -340,7 +351,7 @@ public static partial class Installation
                     foreach (string argument in new[] { Process.GetCurrentProcess().SessionId == 0 ? "-quiet" : "-passive", "-norestart", personal ? "Scope=PerUser" : "Scope=PerMachine",
                         "Mode=" + prepared.Mode, "StagedUpdate=1", "LaunchAfterSetup=0", "AutomaticUpdates=" + (AppUpdatePolicy.Enabled(current) ? "true" : "false") }) start.ArgumentList.Add(argument);
                     using var setup = Process.Start(start) ?? throw new IOException("Could not start the staged installer.");
-                    await setup.WaitForExitAsync();
+                    await WaitForSetupAsync(setup);
                     if (setup.ExitCode != 0) throw new IOException("The staged installer failed with exit code " + setup.ExitCode + ". See the Windows setup log.");
                 }
                 result = 0;

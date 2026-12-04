@@ -479,12 +479,16 @@ internal static partial class Program
     private static void BackupInstalled(string backup, string relative)
     {
         string source = InstalledPath(relative);
-        byte[]? bytes = null;
-        void Read() { RejectReparseChain(source); bytes = File.ReadAllBytes(source); }
-        if (IsLauncher(relative)) Unelevated(Read); else Read();
-        string target = EntryPath(backup, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.WriteAllBytes(target, bytes!);
+        FileStream? input = null;
+        void Open() { RejectReparseChain(source); input = File.OpenRead(source); }
+        if (IsLauncher(relative)) Unelevated(Open); else Open();
+        using (input)
+        {
+            string target = EntryPath(backup, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            using var output = File.Create(target);
+            input!.CopyTo(output);
+        }
     }
 
     private static void WriteInstalled(string source, string relative)

@@ -86,10 +86,11 @@ internal static class FailoverChecks
         using var engine = new Engine(directory, new Uri("http://127.0.0.1:" + ((IPEndPoint)origin.LocalEndpoint).Port + "/"), allowEnvironmentOverrides: true, otherRunning: () => false);
         try
         {
-            var profiles = new[] { "unavailable.invalid", "backup.invalid", "last.invalid" }.Select(host =>
+            var profiles = new[] { "primary.invalid", "backup.invalid" }.Select(host =>
             { var profile = ProxyProfile.Create(host); profile.Proxy["host"] = host; return profile; }).ToList();
             var settings = new Settings { Profiles = profiles, ActiveProfileId = profiles[0].Id, DefaultAction = "proxy" };
             settings.SharedOptions["failover"] = new JsonObject { ["mode"] = "ALL", ["profileIds"] = new JsonArray() };
+            File.WriteAllText(state, "primary.invalid");
             await engine.StartAsync(settings, cancellationToken: stopping.Token);
             if (engine.AppliedSettings?.ActiveProfileId != profiles[1].Id || engine.AppliedSignature != Configuration.Signature(settings))
                 throw new Exception("Startup failover must use the next reachable profile without changing the requested selection/signature.");
@@ -99,8 +100,8 @@ internal static class FailoverChecks
             var observe = typeof(Engine).GetMethod("ObserveProxyFailure", BindingFlags.Instance | BindingFlags.NonPublic)!;
             for (int index = 0; index < 3; index++) observe.Invoke(engine, ["outbound/http[proxy]: connection refused"]);
             await changed.Task.WaitAsync(stopping.Token);
-            if (engine.AppliedSettings?.ActiveProfileId != profiles[2].Id || engine.AppliedSignature != Configuration.Signature(settings))
-                throw new Exception("Traffic-triggered failover must skip attempted profiles, update the actual profile and retain the requested signature.");
+            if (engine.AppliedSettings?.ActiveProfileId != profiles[0].Id || engine.AppliedSignature != Configuration.Signature(settings))
+                throw new Exception("Traffic-triggered failover must retry a recovered primary, update the actual profile and retain the requested signature.");
             await engine.StopAsync();
             foreach (bool fallback in new[] { false, true })
             {

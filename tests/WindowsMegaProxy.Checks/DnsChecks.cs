@@ -54,6 +54,9 @@ internal static class DnsChecks
         Check(Configuration.Build(settings, 9999, "test")["dns"]!["final"]!.ToString() == "dns", "System bootstrap must not bypass profile DNS.");
         profile.Data["dns"] = new JsonObject { ["provider"] = "GOOGLE" };
         settings.Rules.Add(new RoutingRule { Source = "exe", Path = @"C:\Test.exe", Action = "proxy" });
+        var changedRouting = settings.Copy();
+        changedRouting.ActiveProfile!.Data["routing"] = new JsonObject { ["allowIpv6"] = !settings.ActiveProfile!.AllowIpv6 };
+        Check(!SettingsAnalysis.SameNetwork(settings, changedRouting), "Changing profile IPv6 invalidates cached network analysis.");
         var beforeBootstrap = SettingsAnalysis.Prepare(settings);
         foreach (var provider in ProfileDns.Providers.Where(item => item.Id != "CUSTOM"))
         {

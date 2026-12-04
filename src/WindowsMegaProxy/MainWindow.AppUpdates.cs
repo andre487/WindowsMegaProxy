@@ -131,7 +131,11 @@ public partial class MainWindow
             !(appUpdates.Ready && AppUpdatePolicy.CanAutoInstall(settings, connection.State))) return;
         await appUpdates!.InitializeAsync(updatesStopping.Token);
         if (!manual && (!settingsReady || !AppUpdatePolicy.Enabled(settings))) return;
-        if (manual || autoDownload || appUpdates.CheckDue || appUpdates.State.Nightly != settings.NightlyUpdates)
+        bool canUseCached = appUpdates.Ready && appUpdates.State.FailedChecks == 0 &&
+            appUpdates.State.Nightly == settings.NightlyUpdates && AppUpdatePolicy.CanAutoInstall(settings, connection.State) &&
+            canEdit && StartupConfiguration.IsElevated && !AppIdentity.IsDev && scheduledAppUpdate is null &&
+            automaticInstallAttempt != appUpdates.Package?.Sha256;
+        if (manual || autoDownload || (appUpdates.CheckDue && !canUseCached) || appUpdates.State.Nightly != settings.NightlyUpdates)
         {
             if (AppUpdatePolicy.ThroughProxy(settings) && (engine?.Running != true || !engine.HasProbeProfile))
             {
@@ -147,7 +151,7 @@ public partial class MainWindow
         }
         if (quitting || channelConflictPending || appUpdates.Package is null) return;
         if (appUpdates.Package.Nightly != settings.NightlyUpdates) return;
-        if (appUpdates.Ready && canEdit && !AppIdentity.IsDev && automaticUpdateChecks && scheduledAppUpdate is null &&
+        if (appUpdates.Ready && appUpdates.State.FailedChecks == 0 && canEdit && !AppIdentity.IsDev && automaticUpdateChecks && scheduledAppUpdate is null &&
             StartupConfiguration.IsElevated && AppUpdatePolicy.CanAutoInstall(settings, connection.State) &&
             automaticInstallAttempt != appUpdates.Package.Sha256)
         {

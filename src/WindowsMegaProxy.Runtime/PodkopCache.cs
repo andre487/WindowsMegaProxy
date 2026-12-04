@@ -58,11 +58,21 @@ public sealed class PodkopCache(string directory, Action<string>? log = null)
         return new JsonObject { ["version"] = 3, ["rules"] = rules };
     }
 
+    // A list can combine domain, IPv4 and IPv6 sources, with additional JSON quoting.
+    private const int MaximumCacheBytes = 8 * PortableConfiguration.MaximumBytes;
+
+    private static JsonObject ReadCache(string path)
+    {
+        using var stream = File.OpenRead(path);
+        if (stream.Length > MaximumCacheBytes) throw new InvalidDataException("Podkop cache exceeds 32 MiB.");
+        return JsonNode.Parse(stream) as JsonObject ?? throw new InvalidDataException("Invalid Podkop cache.");
+    }
+
     public string MergeGroup(string[] ids)
     {
         ids = PodkopCatalog.Parse("podkop:" + string.Join(',', ids));
         if (ids.Length == 1) return Path.Combine(directory, ids[0] + ".json");
-        var sources = ids.Order(StringComparer.Ordinal).Select(id => JsonNode.Parse(PortableConfiguration.ReadFile(Path.Combine(directory, id + ".json")))!.AsObject());
+        var sources = ids.Order(StringComparer.Ordinal).Select(id => ReadCache(Path.Combine(directory, id + ".json")));
         string text = Merge(sources).ToJsonString();
         string path = Path.Combine(directory, PodkopCatalog.FileName(ids));
         if (!File.Exists(path) || File.ReadAllText(path) != text) SettingsStore.WriteAtomic(path, text);
@@ -80,7 +90,7 @@ public sealed class PodkopCache(string directory, Action<string>? log = null)
         {
             try
             {
-                var document = JsonNode.Parse(PortableConfiguration.ReadFile(path))!.AsObject();
+                var document = ReadCache(path);
                 if (document["version"]?.GetValue<int>() != 3 || document["rules"]?.AsArray().Count is not > 0) throw new InvalidDataException();
                 cached = true;
                 unavailable.Remove(id);
@@ -99,7 +109,7 @@ public sealed class PodkopCache(string directory, Action<string>? log = null)
             }
             var parsed = Parse(sources, count => log?.Invoke("Warning: Podkop list " + id + " skipped " + count + " malformed entries."));
             string text = parsed.ToJsonString();
-            if (Encoding.UTF8.GetByteCount(text) > PortableConfiguration.MaximumBytes) throw new InvalidDataException("Podkop rule set exceeds 4 MiB.");
+            if (Encoding.UTF8.GetByteCount(text) > MaximumCacheBytes) throw new InvalidDataException("Podkop rule set exceeds 32 MiB.");
             SettingsStore.WriteAtomic(path, text);
             unavailable.Remove(id);
             log?.Invoke("Podkop community list refreshed: " + id + ".");
