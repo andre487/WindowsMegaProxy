@@ -22,7 +22,7 @@ public sealed record PendingAppUpdate(string Version, string When, int? WorkerPi
         catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
             LogRecovery("Cannot read update status registration: " + error.Message);
-            return new(AppUpdateTrust.CurrentVersion.ToString(3), "unknown");
+            return new(AppUpdateTrust.DisplayVersion(AppUpdateTrust.CurrentVersion), "unknown");
         }
         catch (Exception error) when (error is JsonException or FormatException or InvalidDataException)
         {

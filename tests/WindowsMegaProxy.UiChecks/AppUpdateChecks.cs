@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -19,6 +20,9 @@ internal static class AppUpdateChecks
         private readonly byte[] seed = Enumerable.Range(1, 32).Select(value => (byte)value).ToArray();
         public byte[] Key { get; } = new byte[32];
         public string Version { get; set; } = "0.0.2";
+        public bool Nightly { get; set; }
+        public bool ExtraArchiveEntry { get; set; }
+        public bool ExpiredArtifact { get; set; }
         public bool Unavailable { get; set; }
         public bool MissingInstaller { get; set; }
         public bool BadSignature { get; set; }
@@ -47,6 +51,11 @@ internal static class AppUpdateChecks
                     ["size"] = Payload.Length, ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(Payload))
                 }}
             };
+            if (Nightly)
+            {
+                root["channel"] = "nightly"; root["runId"] = 123L;
+                root["components"]!["installer"]!["url"] = $"https://nightly.link/{AppUpdateTrust.Repository}/actions/runs/123/nightly.zip";
+            }
             return JsonSerializer.SerializeToUtf8Bytes(root);
         }
 
@@ -56,6 +65,17 @@ internal static class AppUpdateChecks
             HttpResponseMessage Reply(byte[] data) => new(HttpStatusCode.OK) { Content = new ByteArrayContent(data) };
             string path = request.RequestUri!.AbsolutePath;
             if (Unavailable) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            if (Nightly && path.EndsWith("published/github-nightly", StringComparison.Ordinal))
+                return Task.FromResult(Reply(Encoding.UTF8.GetBytes("{\"object\":{\"sha\":\"" + new string('a', 40) + "\"}}")));
+            if (Nightly && path.EndsWith("/artifacts", StringComparison.Ordinal))
+                return Task.FromResult(Reply(JsonSerializer.SerializeToUtf8Bytes(new { artifacts = new[] { new { name = "nightly", expired = ExpiredArtifact } } })));
+            if (Nightly && request.RequestUri.Host == "raw.githubusercontent.com")
+            {
+                byte[] manifest = Manifest(), signature = new byte[64];
+                Ed25519.Sign(seed, 0, manifest, 0, manifest.Length, signature, 0);
+                if (BadSignature) signature[0] ^= 1;
+                return Task.FromResult(Reply(JsonSerializer.SerializeToUtf8Bytes(new { manifest, signature })));
+            }
             if (request.RequestUri.Host == "api.github.com")
             {
                 var names = new[] { "update-manifest.json", "update-manifest.sig" }.Concat(MissingInstaller ? [] : new[] { FileName });
@@ -87,6 +107,16 @@ internal static class AppUpdateChecks
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new CancelStream(Payload, CancelDownload)) });
             byte[] payload = Payload;
             if (CorruptPayload) payload[0] ^= 1;
+            if (Nightly)
+            {
+                using var buffer = new MemoryStream();
+                using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    using (var entry = archive.CreateEntry(FileName).Open()) entry.Write(payload);
+                    if (ExtraArchiveEntry) archive.CreateEntry("unexpected.exe");
+                }
+                payload = buffer.ToArray();
+            }
             return Task.FromResult(Reply(payload));
         }
     }
@@ -115,6 +145,37 @@ internal static class AppUpdateChecks
         Check(AppUpdateTrust.PublicKey.Length == 32, "The production update verification key is pinned in the runtime.");
         string root = Path.GetFullPath("artifacts/application-updates/" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+        Check(AppUpdateTrust.IsNewer("0.6.0.2", new Version(0, 6, 0, 1)) &&
+            !AppUpdateTrust.IsNewer("0.6.0.2", new Version(0, 6, 0, 2)) &&
+            AppUpdateTrust.IsNewer("0.6.1", new Version(0, 6, 0, 999)), "Nightly revisions increase without hiding the next Stable patch.");
+        var consent = new Settings();
+        Check(!AppUpdatePolicy.AutoInstall(consent), "Automatic installation is opt-in.");
+        consent.AutoInstallStableUpdates = true;
+        Check(AppUpdatePolicy.AutoInstall(consent), "Automatic download does not require permission to interrupt a connection.");
+        Check(AppUpdatePolicy.CanAutoInstall(consent, ConnectionState.Disconnected) &&
+            !AppUpdatePolicy.CanAutoInstall(consent, ConnectionState.Connected), "Installation defaults to disconnected only.");
+        consent.InstallStableUpdatesWhileConnected = true;
+        Check(AppUpdatePolicy.CanAutoInstall(consent, ConnectionState.Connected) &&
+            !AppUpdatePolicy.CanAutoInstall(consent, ConnectionState.Connecting), "Connecting is never interrupted by auto-install.");
+        consent.NightlyUpdates = true;
+        Check(!AppUpdatePolicy.AutoInstall(consent), "Each channel has independent consent.");
+        using (var nightlyFeed = new Feed { Nightly = true, Version = "0.0.2.5" })
+        using (var manager = nightlyFeed.Manager(Path.Combine(root, "nightly")))
+        {
+            await manager.CheckAsync(default, nightly: true);
+            Check(manager.Package?.Nightly == true && !manager.Ready && nightlyFeed.Downloads == 0, "Nightly metadata does not automatically download.");
+            await manager.CheckAsync(default, download: true, nightly: true);
+            Check(manager.Ready && File.ReadAllBytes(manager.InstallerPath).SequenceEqual(nightlyFeed.Payload), "Extract and verify the signed Nightly installer.");
+            nightlyFeed.Version = "0.0.2.6"; nightlyFeed.ExtraArchiveEntry = true;
+            await manager.CheckAsync(default, download: true, nightly: true);
+            Check(manager.ErrorKey == "Update verification failed." && manager.Package!.Version == "0.0.2.5", "Reject extra ZIP entries and preserve the verified download.");
+            nightlyFeed.ExpiredArtifact = true;
+            await manager.CheckAsync(default, nightly: true);
+            Check(manager.ErrorKey == "Update files are unavailable.", "Expired Nightly artifacts are unavailable during discovery.");
+            nightlyFeed.Nightly = false; nightlyFeed.Version = "0.0.3";
+            await manager.CheckAsync(default);
+            Check(manager.Package?.Nightly == false && !manager.Ready && !File.Exists(manager.InstallerPath), "Switching channel discards its old cached installer.");
+        }
         using (var stagedFeed = new Feed())
         using (var staged = stagedFeed.Manager(Path.Combine(root, "two-stage")))
         {

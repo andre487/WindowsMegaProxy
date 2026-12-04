@@ -44,8 +44,8 @@ def build_installer(staging, payload, definitions, runtime, signer):
                          for file in sorted(payload.rglob("*")) if file.is_file()] + manifest["RuntimeFiles"]
     (resources / "setup.json").write_text(json.dumps(manifest), encoding="utf-8")
     setup, ui = staging / "setup-engine", staging / "setup-ui"
-    dotnet("build", str(ROOT / "src/WindowsMegaProxy.Setup"), "-c", "Release", "-o", str(setup), f"-p:InstallerResources={resources}")
-    dotnet("build", str(ROOT / "src/WindowsMegaProxy.SetupUI"), "-c", "Release", "-o", str(ui))
+    dotnet("build", str(ROOT / "src/WindowsMegaProxy.Setup"), "-c", "Release", "-o", str(setup), f"-p:InstallerResources={resources}", f"-p:Version={definitions['AppVersion']}")
+    dotnet("build", str(ROOT / "src/WindowsMegaProxy.SetupUI"), "-c", "Release", "-o", str(ui), f"-p:Version={definitions['AppVersion']}")
     signer.sign_directory(setup)
     signer.sign_directory(ui)
     registration = staging / "MegaProxy-registration.msi"

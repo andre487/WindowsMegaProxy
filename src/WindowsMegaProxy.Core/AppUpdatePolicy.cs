@@ -6,6 +6,11 @@ public static class AppUpdatePolicy
 {
     public const string Option = "automaticAppUpdates";
     public const string ProxyOption = "appUpdatesThroughProxy";
+    public static bool AutoInstall(Settings settings) => Enabled(settings) &&
+        (settings.NightlyUpdates ? settings.AutoInstallNightlyUpdates : settings.AutoInstallStableUpdates);
+    public static bool CanAutoInstall(Settings settings, ConnectionState state) => AutoInstall(settings) &&
+        (state == ConnectionState.Disconnected || state == ConnectionState.Connected &&
+        (settings.NightlyUpdates ? settings.InstallNightlyUpdatesWhileConnected : settings.InstallStableUpdatesWhileConnected));
     private static bool Supported(Settings settings) => settings.WindowsOptions["version"] is null || settings.WindowsOptions["version"]!.GetValue<int>() == 1;
     public static bool ThroughProxy(Settings settings) => Supported(settings) && (settings.WindowsOptions[ProxyOption]?.GetValue<bool>() ?? false);
     public static bool Enabled(Settings settings) => !Supported(settings) || (settings.WindowsOptions[Option]?.GetValue<bool>() ?? true);

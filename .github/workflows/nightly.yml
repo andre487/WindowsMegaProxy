@@ -1,0 +1,98 @@
+name: Nightly
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/nightly.py plan
+
+  package:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      actions: read
+    env:
+      MEGAPROXY_NIGHTLY_VERSION: ${{ needs.plan.outputs.version }}
+      UV_PYTHON: '3.13'
+      UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}\.tools\python
+      UV_CACHE_DIR: ${{ github.workspace }}\.tools\uv-cache
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Download pinned dependencies
+        shell: cmd
+        run: uv run --locked --project scripts python scripts/setup.py
+      - name: Build signed Nightly installer
+        shell: cmd
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        run: uv run --locked --project scripts python scripts/package.py
+      - name: Check installer and personal installation
+        shell: cmd
+        run: |
+          mkdir artifacts\release-preview
+          copy artifacts\release\*-setup.exe artifacts\release-preview\
+          copy artifacts\release\update-manifest.json artifacts\release-preview\
+          uv run --locked --project scripts python scripts/installer_smoke.py --suite installation
+      - name: Upload immutable Nightly installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nightly
+          path: artifacts/release/WindowsMegaProxy-*-win-x64-setup.exe
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Preserve corresponding source and verification metadata
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nightly-source
+          path: |
+            artifacts/release/WindowsMegaProxy-*-source.zip
+            artifacts/release/update-manifest.*
+            artifacts/release/update-public-key.txt
+          retention-days: 30
+          if-no-files-found: error
+      - name: Publish signed index and technical changelog
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --locked --project scripts python scripts/nightly.py publish

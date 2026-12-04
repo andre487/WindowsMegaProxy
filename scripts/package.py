@@ -38,6 +38,11 @@ def version():
         raise ValueError("Release version must be X.Y.Z.")
     if any(int(part) > 65535 for part in value.split(".")):
         raise ValueError("Release version exceeds Windows version limits.")
+    nightly = os.environ.get("MEGAPROXY_NIGHTLY_VERSION")
+    if nightly:
+        if not re.fullmatch(re.escape(value) + r"\.[1-9]\d*", nightly) or int(nightly.split(".")[-1]) > 65535:
+            raise ValueError("Invalid Nightly revision.")
+        return nightly
     return value
 
 
@@ -324,6 +329,12 @@ def main():
                     "preview": args.preview, "serviceProtocol": 3, "components": components,
                     "authenticodeCertificateSha256": signer.fingerprint,
                     "runtime": {"version": runtime["version"], "url": runtime_file["url"], "sha512": runtime_file["hash"]} if legacy_runtime else runtime}
+        if os.environ.get("MEGAPROXY_NIGHTLY_VERSION"):
+            run_id = int(os.environ["GITHUB_RUN_ID"])
+            if run_id <= 0:
+                raise ValueError("Invalid Nightly run ID.")
+            manifest.update(channel="nightly", runId=run_id)
+            components["installer"]["url"] = f"https://nightly.link/andre487/WindowsMegaProxy/actions/runs/{run_id}/nightly.zip"
         signed_manifest(manifest, staging, key)
         names = sorted({item["file"] for item in components.values()}) + ["update-manifest.json", "update-manifest.sig", "update-public-key.txt"]
         checksums(staging, names)

@@ -1473,6 +1473,31 @@
                                             Content="{DynamicResource &quot;Automatically check for updates&quot;}"
                                             Click="AutomaticUpdatesChanged"
                                             Margin="0,8,0,8" />
+                                        <CheckBox
+                                            x:Name="NightlyUpdatesBox"
+                                            Content="{DynamicResource &quot;Use Nightly builds&quot;}"
+                                            Click="AutomaticUpdatesChanged"
+                                            Margin="0,8,0,8" />
+                                        <TextBlock
+                                            Text="{DynamicResource &quot;Nightly builds contain unreleased changes and are available for 30 days. Switching to Stable waits for a newer stable release.&quot;}"
+                                            FontSize="12"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap" />
+                                        <CheckBox
+                                            x:Name="AutoInstallUpdatesBox"
+                                            Content="{DynamicResource &quot;Automatically download and install updates for this channel&quot;}"
+                                            Click="AutomaticUpdatesChanged"
+                                            Margin="0,8,0,8" />
+                                        <CheckBox
+                                            x:Name="InstallUpdatesConnectedBox"
+                                            Content="{DynamicResource &quot;Allow installation while connected&quot;}"
+                                            Click="AutomaticUpdatesChanged"
+                                            Margin="0,8,0,8" />
+                                        <TextBlock
+                                            Text="{DynamicResource &quot;Installation restarts MegaProxy. While it updates, connections use the system route. Windows may require confirmation; the computer is never restarted automatically.&quot;}"
+                                            FontSize="12"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap" />
                                         <TextBlock
                                             Text="{DynamicResource &quot;Checks once a day. Ignored notifications repeat after a week or when a new release is available.&quot;}"
                                             FontSize="12"

@@ -16,7 +16,7 @@ def build_launcher(output, dev=False):
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     source = ROOT / "native/launcher"
-    version = ET.parse(ROOT / "Directory.Build.props").findtext("PropertyGroup/Version")
+    version = os.environ.get("MEGAPROXY_NIGHTLY_VERSION") or ET.parse(ROOT / "Directory.Build.props").findtext("PropertyGroup/Version")
     commit = sp.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     title = "MegaProxy DEV" if dev else "MegaProxy"
     icon = ROOT / "src/WindowsMegaProxy/Assets" / ("dev-app.ico" if dev else "app.ico")
@@ -27,7 +27,7 @@ def build_launcher(output, dev=False):
         resource.write_text(
             f'#define APP_ICON "{icon.as_posix()}"\n'
             f'#define APP_TITLE "{title}"\n'
-            f'#define VERSION_NUMBER {version.replace(".", ",")},0\n'
+            f'#define VERSION_NUMBER {(",".join((version.split(".") + ["0"] * 4)[:4]))}\n'
             f'#define PRODUCT_VERSION "{version}{"-dev" if dev else ""}+{commit}"\n'
             + (source / "launcher.rc").read_text(encoding="utf-8"), encoding="utf-8")
         compiled = resource.with_suffix(".res")
