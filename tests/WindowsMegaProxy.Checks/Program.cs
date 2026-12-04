@@ -213,7 +213,7 @@ Assert(exported["windows"]!["futureWindows"] is null, "Discard unknown Windows f
 var hidden = PortableConfiguration.Export(imported);
 Assert(hidden["profiles"]![0]!["proxy"]!["password"] is null && hidden["profiles"]![1]!["proxy"]!["privateKey"] is null && hidden["subscription"]!["password"] is null, "Redact secrets recursively by default.");
 var repeated = PortableConfiguration.Import(hidden.ToJsonString(), imported);
-Assert(repeated.Profiles.Count == 2 && repeated.Profiles[0].Proxy["password"]!.ToString() == "profile-secret", "Reimport updates IDs and keeps omitted credentials for unchanged endpoints.");
+Assert(repeated.Profiles.Count == 2 && repeated.Profiles[0].Proxy["password"] is null && repeated.Profiles[1].Proxy["privateKey"] is null, "Reimport clears omitted passwords and private keys for unchanged endpoints.");
 Assert(repeated.SharedOptions["subscription"]!["password"]!.ToString() == "subscription-secret", "Retain same subscription account password.");
 var replacedEndpoint = (JsonObject)hidden.DeepClone();
 replacedEndpoint["profiles"]![0]!["proxy"]!["host"] = "other.example.com";

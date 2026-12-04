@@ -1,18 +1,22 @@
 # Windows configuration contract
 
-MegaProxy JSON v8 uses the common [MegaProxyConfig contract](https://github.com/andre487/MegaProxyConfig).
+MegaProxy JSON v9 uses the common [MegaProxyConfig contract](https://github.com/andre487/MegaProxyConfig).
 The local encrypted settings store is not the portable format; use Import/Export.
-Windows imports v1–8, FoxyProxy JSON, ProxyList and the SuperProxy text subset.
-It exports v8 JSON and ProxyList. Files are limited to 4 MiB and 1,000 profiles/rules.
+Windows imports v1–9, FoxyProxy JSON, ProxyList and the SuperProxy text subset.
+It exports v9 JSON and ProxyList. Files are limited to 4 MiB and 1,000 profiles/rules.
 
 ## Shared fields
 
 All six common transports are supported: HTTPS, HTTPS_JUMP, SSH, SSH_JUMP,
 SOCKS5 and MASQUE. HTTP is a legacy local transport and cannot be exported as HTTPS.
+Unknown transports are skipped with a warning, together with active/failover
+references to their IDs. References to IDs absent from the document are errors.
+An entirely unsupported snapshot is rejected. SOCKS5 credentials are limited to
+255 UTF-8 bytes each, checked before committing an import or subscription.
 Profile IDs are stable. Import updates matching IDs and appends new IDs, retaining
 local order. Omitted options retain current values. Missing local profiles require
-explicit selection for removal. Passwords/keys are retained only for unchanged
-recipients; explicit empty strings clear them. Export includes passwords and keys
+explicit selection for removal. Omitted proxy passwords, usernames and private keys clear the saved credentials,
+including independent jump credentials. Explicit empty strings also clear them. Export includes passwords and keys
 by default, with separate opt-out checkboxes. The file is not encrypted.
 
 Current TLS fingerprint, local-network bypass and log size are exported as
@@ -106,8 +110,9 @@ Connect/read timeouts are 15 seconds within a 45-second request budget.
 
 Refresh tries the primary and then up to seven backups. Missing settings retain
 current values; unknown fields are discarded and unsupported fingerprints reset
-with warning status and an English log entry. Matching canonical IDs replace and
-adopt profiles. Only absent subscription-owned profiles are removed. Unrelated
+with warning status and an English log entry. Canonical IDs update only profiles already owned by the subscription.
+A collision with a local profile rejects the source; explicit manual import with
+a subscription is required to transfer ownership. Only absent subscription-owned profiles are removed. Unrelated
 local profiles remain. Legacy feeds reconcile unique owned profiles by name or endpoint.
 The surviving selection, including no selection, connection mode, auto-connect and
 startup preferences remain local. Source replacement keeps local Basic Auth,

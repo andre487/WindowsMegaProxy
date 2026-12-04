@@ -91,6 +91,7 @@ internal static class ConfigurationContractChecks
         Check(reviewUnknown.UnsupportedOptions.Contains(ConfigurationFields.UnknownWarning), "Unknown fields warn without exposing their values.");
         Check(PortableConfiguration.Export(PortableConfiguration.Import(document.ToJsonString(), new Settings()))["subscription"]!["accessToken"] is null, "Unknown tokens are not re-exported.");
         ConfigurationSubscription.Configure(original, new SubscriptionDefinition("https://feed.example/", [], null, null, 60, true));
+        ConfigurationSubscription.AdoptImport(original, new Settings(), PortableConfiguration.Export(original));
         original.DefaultAction = "system"; original.ActiveProfileId = null;
         var feed = PortableConfiguration.Export(original);
         feed["activeProfileId"] = profile.Id;

@@ -38,9 +38,9 @@ public static class PortableConfiguration
             using var document = JsonDocument.Parse(text);
             CheckDuplicateKeys(document.RootElement);
             var root = JsonNode.Parse(text)?.AsObject() ?? throw Invalid(Ui.T("Expected a JSON object."));
-            if (String(root, "schema") is not ("net.megaproxy487.config" or "dev.megaproxy.config") || root["version"]?.GetValue<int>() != 8)
-                throw Invalid(Ui.T("MegaProxy JSON version 8 is supported."));
-            root = ConfigurationFields.Project(root);
+            if (String(root, "schema") is not ("net.megaproxy487.config" or "dev.megaproxy.config") || root["version"]?.GetValue<int>() is not (8 or 9))
+                throw Invalid(Ui.T("MegaProxy JSON versions 8 and 9 are supported."));
+            root = ConfigurationFields.Project(ProfileTransfer.Parse(text).Document);
             var imported = root["profiles"]?.AsArray() ?? throw Invalid(Ui.T("Profile list not found."));
             if (imported.Count is < 1 or > 1000) throw Invalid(Ui.T("Between 1 and 1,000 profiles are allowed."));
             var candidate = Copy(current);
@@ -134,7 +134,7 @@ public static class PortableConfiguration
         foreach (var profile in settings.Profiles) ValidateProfile(profile, portable: true);
         var result = (JsonObject)settings.SharedOptions.DeepClone();
         result["schema"] = "net.megaproxy487.config";
-        result["version"] = 8;
+        result["version"] = 9;
         result["activeProfileId"] = settings.ActiveProfileId;
         result["profiles"] = new JsonArray(settings.Profiles.Select(profile => (JsonNode)profile.Data.DeepClone()).ToArray());
         foreach (var node in result["profiles"]!.AsArray())
@@ -248,7 +248,7 @@ public static class PortableConfiguration
         }
         var type = String(proxy, "type");
         if (type is not ("HTTPS" or "SOCKS5" or "HTTPS_JUMP" or "SSH" or "SSH_JUMP" or "MASQUE") && !(type == "HTTP" && !portable))
-            throw Invalid(Ui.T("Profile type is not part of the MegaProxy v8 format."));
+            throw Invalid(Ui.T("Unsupported MegaProxy profile type."));
         ValidateEndpoint(proxy);
         if (proxy.ContainsKey("preferHttp3") && (proxy["preferHttp3"] is not JsonValue preference || !preference.TryGetValue<bool>(out _)))
             throw Invalid("preferHttp3 must be a boolean.");
@@ -259,6 +259,8 @@ public static class PortableConfiguration
         ProxyAuthenticationProbe.ValidateHost(ProxyAuthenticationProbe.Host(profile));
         if (type is "HTTPS_JUMP" or "SSH_JUMP") ValidateEndpoint(proxy["jump"]?.AsObject() ?? throw Invalid(Ui.T("The jump server is not configured.")));
         CheckSecrets(proxy);
+        if (type == "SOCKS5" && new[] { "username", "password" }.Any(key => Encoding.UTF8.GetByteCount(String(proxy, key)) > 255))
+            throw Invalid("SOCKS5 credentials exceed 255 UTF-8 bytes.");
         if (type != "SOCKS5" && String(proxy, "username").Contains(':')) throw Invalid(Ui.T("The username must not contain a colon."));
         if (proxy["jump"] is JsonObject jump)
         {
@@ -307,26 +309,25 @@ public static class PortableConfiguration
         bool sharedJump = String(incoming, "type") is "HTTPS_JUMP" or "SSH_JUMP" && (incoming["jump"]?["sameAuthentication"]?.GetValue<bool>() ?? true);
         bool sameMain = sameProtocol && SameEndpoint(incoming, previous);
         if (sharedJump) sameMain &= incoming["jump"] is JsonObject jump && previous["jump"] is JsonObject oldJump && SameEndpoint(jump, oldJump);
-        MergeEndpointSecrets(result, incoming, previous, sameMain);
+        MergeEndpointSecrets(result, incoming, sameMain);
         if (!incoming.ContainsKey("username")) result.Remove("username");
         if (result["jump"] is JsonObject resultJump)
         {
             var newJump = incoming["jump"] as JsonObject ?? new JsonObject();
             var oldJump = previous["jump"] as JsonObject ?? new JsonObject();
             bool sameJump = sameProtocol && !sharedJump && !(oldJump["sameAuthentication"]?.GetValue<bool>() ?? true) && SameEndpoint(newJump, oldJump);
-            MergeEndpointSecrets(resultJump, newJump, oldJump, sameJump);
+            MergeEndpointSecrets(resultJump, newJump, sameJump);
             if (!newJump.ContainsKey("username")) resultJump.Remove("username");
         }
         return sameMain;
     }
 
-    private static void MergeEndpointSecrets(JsonObject result, JsonObject incoming, JsonObject previous, bool keepOmitted)
+    private static void MergeEndpointSecrets(JsonObject result, JsonObject incoming, bool keepOmitted)
     {
         foreach (var key in new[] { "password", "privateKey" })
         {
             result.Remove(key);
             if (incoming.ContainsKey(key)) result[key] = incoming[key]?.DeepClone();
-            else if (keepOmitted && previous.ContainsKey(key)) result[key] = previous[key]?.DeepClone();
         }
         foreach (var key in new[] { "allowInvalidProxyCertificate", "acceptAnyHostKey", "trustedHostKey", "knockHost", "authProbeHost" })
             if (!keepOmitted && !incoming.ContainsKey(key)) result.Remove(key);

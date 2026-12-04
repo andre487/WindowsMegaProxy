@@ -28,16 +28,27 @@ public static class ProfileTransfer
             if (root["schema"]?.ToString() is "net.megaproxy487.config" or "dev.megaproxy.config")
             {
                 int version = root["version"]?.GetValue<int>() ?? 0;
-                if (version is < 1 or > 8) throw new InvalidDataException("MegaProxy JSON versions 1–8 are supported.");
+                if (version is < 1 or > 9) throw new InvalidDataException("MegaProxy JSON versions 1–9 are supported.");
                 var profiles = root["profiles"]?.AsArray() ?? throw new InvalidDataException("Profile list not found.");
                 if (profiles.Count is < 1 or > 1000) throw new InvalidDataException("Between 1 and 1,000 profiles are allowed.");
+                var ids = new HashSet<string>(StringComparer.Ordinal);
+                var unsupportedIds = new HashSet<string>(StringComparer.Ordinal);
                 for (int index = 0; index < profiles.Count; index++)
                 {
                     var profile = profiles[index] as JsonObject ?? throw new InvalidDataException("Invalid profile object.");
                     if (version < 7 && string.IsNullOrWhiteSpace(profile["id"]?.ToString())) profile["id"] = "import-" + index;
+                    string id = profile["id"]?.GetValue<string>() ?? "";
+                    if (string.IsNullOrWhiteSpace(id) || id.Length > 256 || !ids.Add(id)) throw new InvalidDataException("Invalid or duplicate profile ID.");
                     if (profile["proxy"] is not JsonObject proxy) throw new InvalidDataException("The profile has no proxy object.");
                     if (!proxy.ContainsKey("type") || proxy["type"]?.ToString() == "") proxy["type"] = "HTTPS";
                     if (proxy["type"] is null) throw new InvalidDataException("Invalid proxy type.");
+                    string type = proxy["type"]!.GetValue<string>();
+                    if (string.IsNullOrWhiteSpace(type)) throw new InvalidDataException("Invalid proxy type.");
+                    if (type is not ("HTTPS" or "HTTPS_JUMP" or "SSH" or "SSH_JUMP" or "SOCKS5" or "MASQUE"))
+                    {
+                        unsupportedIds.Add(id);
+                        continue;
+                    }
                     proxy["port"] ??= proxy["type"]!.ToString() == "SOCKS5" ? 1080 : proxy["type"]!.ToString() is "SSH" or "SSH_JUMP" ? 22 : 443;
                     if (version < 8)
                     {
@@ -51,8 +62,24 @@ public static class ProfileTransfer
                     if (!proxy.ContainsKey("knockHost") && profile["browser"] is JsonObject browser && browser["knockHost"] is { } knock) proxy["knockHost"] = knock.DeepClone();
                     PortableConfiguration.ValidateProfile(new ProxyProfile(profile), portable: true);
                 }
-                root["version"] = 8;
-                return new(root, true, 0);
+                if (root["activeProfileId"] is { } active)
+                {
+                    string id = active.GetValue<string>();
+                    if (!ids.Contains(id)) throw new InvalidDataException("The active profile is missing from the configuration.");
+                    if (unsupportedIds.Contains(id)) root.Remove("activeProfileId");
+                }
+                if (root["failover"]?["profileIds"] is JsonArray backups)
+                    for (int index = backups.Count - 1; index >= 0; index--)
+                    {
+                        string id = backups[index]?.GetValue<string>() ?? "";
+                        if (!ids.Contains(id)) throw new InvalidDataException("A failover profile is missing from the configuration.");
+                        if (unsupportedIds.Contains(id)) backups.RemoveAt(index);
+                    }
+                for (int index = profiles.Count - 1; index >= 0; index--)
+                    if (unsupportedIds.Contains(profiles[index]!["id"]!.GetValue<string>())) profiles.RemoveAt(index);
+                if (profiles.Count == 0) throw new InvalidDataException("No supported proxy profiles found.");
+                root["version"] = 9;
+                return new(root, true, unsupportedIds.Count);
             }
             var data = root["data"]?.AsArray() ?? throw new InvalidDataException("Unsupported JSON configuration format.");
             if (data.Count > 1000) throw new InvalidDataException("At most 1,000 profiles are allowed.");
@@ -120,7 +147,7 @@ public static class ProfileTransfer
     private static ProfileImport ListDocument(List<ProxyProfile> profiles, int skipped)
     {
         if (profiles.Count == 0) throw new InvalidDataException("No supported proxy profiles found.");
-        return new(new JsonObject { ["schema"] = "net.megaproxy487.config", ["version"] = 8,
+        return new(new JsonObject { ["schema"] = "net.megaproxy487.config", ["version"] = 9,
             ["profiles"] = new JsonArray(profiles.Select(profile => (JsonNode)profile.Data).ToArray()) }, false, skipped);
     }
 
