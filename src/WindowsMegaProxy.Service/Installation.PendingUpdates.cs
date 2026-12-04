@@ -329,7 +329,7 @@ public static partial class Installation
                     catch (Exception error) when (error is IOException or System.Security.Cryptography.CryptographicException)
                     { UpdateLog(false, "Early-boot file replacement was incomplete; restoring from the verified installer: " + error.Message); }
                 }
-                if (!filesApplied && AppUpdateTrust.ParseVersion(package.Version) >= AppUpdateTrust.NormalizeVersion(installed))
+                if (!filesApplied && AppUpdateTrust.CompareVersion(package.Version, installed) >= 0)
                 {
                     string target = Path.Combine(UpdateDirectory(root), "setup.exe");
                     target = await VerifiedStagedInstallerAsync(target, package);

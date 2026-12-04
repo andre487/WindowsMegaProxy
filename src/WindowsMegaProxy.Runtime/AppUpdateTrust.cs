@@ -76,7 +76,8 @@ public static class AppUpdateTrust
     }
 
     public static string AssetUrl(string tag, string file) => $"https://github.com/{Repository}/releases/download/{tag}/{file}";
-    public static bool IsNewer(string version, Version current) => NormalizeVersion(ParseVersion(version)) > NormalizeVersion(current);
+    public static int CompareVersion(string version, Version current) => NormalizeVersion(ParseVersion(version)).CompareTo(NormalizeVersion(current));
+    public static bool IsNewer(string version, Version current) => CompareVersion(version, current) > 0;
 
     public static Version NormalizeVersion(Version version) => new(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
     public static string DisplayVersion(Version version) => version.Revision > 0 ? version.ToString(4) : version.ToString(3);

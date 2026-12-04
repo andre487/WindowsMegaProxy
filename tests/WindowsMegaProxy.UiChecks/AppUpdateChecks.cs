@@ -145,6 +145,11 @@ internal static class AppUpdateChecks
         Check(AppUpdateTrust.PublicKey.Length == 32, "The production update verification key is pinned in the runtime.");
         string root = Path.GetFullPath("artifacts/application-updates/" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
+        Check(AppUpdateTrust.CompareVersion("0.6.0", new Version(0, 6, 0, 0)) == 0 &&
+            AppUpdateTrust.CompareVersion("0.6.0", new Version(0, 6, 0)) == 0 &&
+            AppUpdateTrust.CompareVersion("0.6.0", new Version(0, 6, 0, 1)) < 0 &&
+            AppUpdateTrust.CompareVersion("0.6.0.1", new Version(0, 6, 0, 1)) == 0,
+            "Boot recovery permits same-version Stable and Nightly repairs but prevents downgrades.");
         Check(AppUpdateTrust.IsNewer("0.6.0.2", new Version(0, 6, 0, 1)) &&
             !AppUpdateTrust.IsNewer("0.6.0.2", new Version(0, 6, 0, 2)) &&
             AppUpdateTrust.IsNewer("0.6.1", new Version(0, 6, 0, 999)), "Nightly revisions increase without hiding the next Stable patch.");
