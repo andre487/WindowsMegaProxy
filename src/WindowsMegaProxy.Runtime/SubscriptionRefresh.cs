@@ -27,6 +27,7 @@ public static class SubscriptionRefresh
                 string text = await (download ?? DownloadAsync)(definition, url, token).ConfigureAwait(false);
                 stage = "parse";
                 var import = ProfileTransfer.Parse(text);
+                if (import.Skipped > 0) log?.Invoke("Configuration subscription: unsupported profiles were skipped.");
                 var warnings = new System.Collections.Generic.List<string>();
                 _ = ConfigurationFields.Project(import.Document, warnings);
                 foreach (string warning in warnings) log?.Invoke("Configuration subscription: " + warning);

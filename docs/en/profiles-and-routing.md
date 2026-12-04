@@ -61,7 +61,7 @@ paths and use the existing local log rotation limit.
 
 ## Configuration transfer and subscriptions
 
-Import MegaProxy JSON v1–8, FoxyProxy JSON, ProxyList or SuperProxy. Export MegaProxy
+Import MegaProxy JSON v1–9, FoxyProxy JSON, ProxyList or SuperProxy. Export MegaProxy
 JSON or ProxyList. The import review controls which settings to apply; absent
 options retain existing values. Unsupported fields and other platforms’ sections
 are discarded with an import notice. Unsupported fingerprints reset to Default.
@@ -70,8 +70,11 @@ to omit them. Exported files are not encrypted. MTU and traffic units are export
 See the [Windows configuration contract](../configuration.md) for fields and defaults.
 
 HTTPS subscriptions support backup sources and optional Basic authentication.
-Updates preserve unrelated local profiles; matching IDs are replaced and become
-subscription-managed. Reconnect to apply network changes. Optional
+Omitted proxy credentials clear their saved values, including independent jump
+credentials. This exception to preserving omitted options applies to manual
+imports and subscriptions. Subscription download credentials have separate rules.
+Updates preserve local profiles; an ID collision with a local profile rejects
+the source. Only an explicit manual subscription import can transfer ownership. Reconnect to apply network changes. Optional
 failover uses selected or all-profile backups in profile order.
 
 ## Diagnostics and logs

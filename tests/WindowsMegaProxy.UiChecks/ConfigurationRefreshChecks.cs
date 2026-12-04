@@ -37,6 +37,15 @@ internal static class ConfigurationRefreshChecks
         });
         Check(calls.SequenceEqual(definition.Sources) && updated!.Profiles.Count == 2 && updated.ActiveProfileId == local.Id && ConfigurationSubscription.SourceIndex(updated) == 1, "Subscription retries malformed primary, records the successful source and preserves local selection.");
         string ownedId = ConfigurationSubscription.OwnedIds(updated!).Single();
+        var collision = PortableConfiguration.Export(new Settings { Profiles = [local.Copy()], ActiveProfileId = local.Id });
+        calls.Clear();
+        var collisionResult = await SubscriptionRefresh.RunAsync(updated!, true, CancellationToken.None, (_, url, _) =>
+        {
+            calls.Add(url);
+            return Task.FromResult(url == definition.Url ? collision.ToJsonString() : "socks5://feed.example:1080?title=Feed");
+        });
+        Check(calls.Count == 2 && ConfigurationSubscription.SourceIndex(collisionResult!) == 1 &&
+            !ConfigurationSubscription.OwnedIds(collisionResult!).Contains(local.Id), "Local ID conflicts try the backup without transferring ownership.");
         var second = await SubscriptionRefresh.RunAsync(updated!, true, CancellationToken.None, (_, _, _) => Task.FromResult("socks5://feed.example:1080?title=Feed"));
         Check(ConfigurationSubscription.OwnedIds(second!).Single() == ownedId && second!.Profiles.Count == 2, "Text subscriptions reuse stable owned IDs.");
         var notDue = await SubscriptionRefresh.RunAsync(second!, false, CancellationToken.None, (_, _, _) => throw new Exception("Not due yet"));

@@ -30,7 +30,7 @@ internal static class TransferChecks
         first.Proxy["knockHost"] = "knock.example";
         var second = Profile("second", "two.example");
         var current = new Settings { Profiles = [first, second], ActiveProfileId = first.Id };
-        for (int version = 1; version <= 8; version++)
+        for (int version = 1; version <= 9; version++)
         {
             var root = PortableConfiguration.Export(current);
             root["version"] = version;
@@ -38,6 +38,40 @@ internal static class TransferChecks
             var parsed = ProfileTransfer.Parse(root.ToJsonString());
             Check(PortableConfiguration.Import(parsed.Document.ToJsonString(), new Settings()).Profiles.Count == 2, "Import every supported MegaProxy schema version.");
         }
+        var mixed = PortableConfiguration.Export(current, true);
+        Check(mixed["version"]!.GetValue<int>() == 9, "Export the current v9 contract.");
+        mixed["profiles"]![1]!["proxy"]!["type"] = "FUTURE_TRANSPORT";
+        mixed["activeProfileId"] = second.Id;
+        mixed["failover"] = new JsonObject { ["mode"] = "SELECTED", ["profileIds"] = new JsonArray(second.Id, first.Id) };
+        foreach (int version in new[] { 8, 9 })
+        {
+            mixed["version"] = version;
+            var partial = ProfileTransfer.Parse(mixed.ToJsonString());
+            Check(partial.Skipped == 1 && partial.Profiles.Count == 1 && !partial.Document.ContainsKey("activeProfileId") &&
+                partial.Document["failover"]!["profileIds"]!.AsArray().Count == 1, "Skip unknown transports and their references in v8 and v9.");
+            Check(PortableConfiguration.Import(mixed.ToJsonString(), new Settings()).Profiles.Count == 1, "Direct import also projects supported profiles.");
+        }
+        var invalidReference = (JsonObject)mixed.DeepClone(); invalidReference["activeProfileId"] = "missing";
+        Reject(() => ProfileTransfer.Parse(invalidReference.ToJsonString()));
+        var allUnknown = (JsonObject)mixed.DeepClone(); allUnknown["profiles"]![0]!["proxy"]!["type"] = "FUTURE_TRANSPORT";
+        Reject(() => ProfileTransfer.Parse(allUnknown.ToJsonString()));
+        var duplicateUnknown = (JsonObject)mixed.DeepClone(); duplicateUnknown["profiles"]!.AsArray().Add(duplicateUnknown["profiles"]![1]!.DeepClone());
+        Reject(() => ProfileTransfer.Parse(duplicateUnknown.ToJsonString()));
+        var socks = first.Copy(); socks.Proxy["type"] = "SOCKS5"; socks.Proxy["username"] = new string('\u044f', 128);
+        Reject(() => PortableConfiguration.ValidateProfile(socks, portable: true));
+        socks.Proxy["username"] = new string('\u044f', 127); PortableConfiguration.ValidateProfile(socks, portable: true);
+        var sshJump = first.Copy();
+        sshJump.Proxy["type"] = "SSH_JUMP";
+        sshJump.Proxy["privateKey"] = "primary-key";
+        sshJump.Proxy["jump"] = new JsonObject { ["host"] = "jump.example", ["port"] = 22, ["sameAuthentication"] = false,
+            ["username"] = "jump-user", ["password"] = "jump-password", ["privateKey"] = "jump-key" };
+        var secretSettings = new Settings { Profiles = [sshJump], ActiveProfileId = sshJump.Id };
+        var withoutSecrets = PortableConfiguration.Export(secretSettings);
+        withoutSecrets["profiles"]![0]!["proxy"]!.AsObject().Remove("username");
+        withoutSecrets["profiles"]![0]!["proxy"]!["jump"]!.AsObject().Remove("username");
+        var cleared = PortableConfiguration.Import(withoutSecrets.ToJsonString(), secretSettings).ActiveProfile!.Proxy;
+        foreach (string credential in new[] { "username", "password", "privateKey" })
+            Check(cleared[credential] is null && cleared["jump"]![credential] is null, "Omitted primary and independent jump credentials clear for the same endpoint.");
         var exportedList = ProfileTransfer.ExportProxyList(current, false);
         Check(!exportedList.Contains("secret") && ProfileTransfer.Parse(exportedList).Profiles.Count == 2, "Export interoperable proxy lists without passwords by default.");
         Check(ProfileTransfer.Parse(ProfileTransfer.ExportProxyList(current, true)).Profiles[0].Proxy["password"]!.ToString() == "secret", "ProxyList password opt-in round trip.");
@@ -47,7 +81,7 @@ internal static class TransferChecks
         var review = new ImportReview(ProfileTransfer.Parse(incoming.ToJsonString()), current);
         Check(review.Options.Any(option => option.Group == "Connection") && review.Options.Any(option => option.Group == "Security") && review.UnsafeTrust, "Review changed option groups and unsafe trust flags.");
         var kept = review.Apply(new HashSet<string>(), false, new HashSet<string>());
-        Check(kept.Profiles.Count == 2 && kept.Profiles[0].Port == 443 && kept.Profiles[0].Proxy["password"]!.ToString() == "secret" && kept.Theme == "auto", "Unchecked settings and omitted secrets stay local.");
+        Check(kept.Profiles.Count == 2 && kept.Profiles[0].Port == 443 && kept.Profiles[0].Proxy["password"] is null && kept.Theme == "auto", "Unchecked settings stay local; omitted credentials clear.");
         var replaced = review.Apply(new HashSet<string> { "first:Connection" }, true, new HashSet<string> { "second" });
         Check(replaced.Profiles.Count == 1 && replaced.Profiles[0].Port == 8443 && replaced.Profiles[0].Proxy["allowInvalidProxyCertificate"]?.GetValue<bool>() != true && replaced.Profiles[0].Proxy["password"] is null && replaced.Theme == "dark", "Apply selected options, preserve trust and clear credentials at changed endpoints.");
         Reject(() => review.Apply(new HashSet<string>(), false, new HashSet<string> { "first" }));
@@ -67,19 +101,12 @@ internal static class TransferChecks
         Check(PortableConfiguration.Export(refreshed)["subscription"]!["password"] is null, "Subscription passwords follow the export password option.");
         var collision = PortableConfiguration.Export(new Settings { Profiles = [local.Copy()], ActiveProfileId = local.Id });
         collision["profiles"]![0]!["proxy"]!["port"] = 8443;
-        var adopted = ConfigurationSubscription.ApplySnapshot(subscribed, ProfileTransfer.Parse(collision.ToJsonString()), 0, DateTimeOffset.UtcNow);
-        Check(adopted.Profiles.Single(profile => profile.Id == local.Id).Port == 8443 && ConfigurationSubscription.OwnedIds(adopted).Contains(local.Id),
-            "A feed replaces a matching local ID and adopts it for future refreshes.");
+        Reject(() => ConfigurationSubscription.ApplySnapshot(subscribed, ProfileTransfer.Parse(collision.ToJsonString()), 0, DateTimeOffset.UtcNow));
+        Check(subscribed.Profiles.Single(profile => profile.Id == local.Id).Port == 443 && !ConfigurationSubscription.OwnedIds(subscribed).Contains(local.Id),
+            "A conflicting feed cannot modify or adopt a local profile.");
         var unowned = subscribed.Copy();
         unowned.WindowsOptions.Remove(ConfigurationSubscription.StateKey);
-        var recovered = ConfigurationSubscription.ApplySnapshot(unowned, ProfileTransfer.Parse(collision.ToJsonString()), 0, DateTimeOffset.UtcNow);
-        Check(recovered.Profiles.Count == unowned.Profiles.Count && recovered.Profiles.Single(profile => profile.Id == local.Id).Port == 8443 &&
-            ConfigurationSubscription.OwnedIds(recovered).SetEquals(new[] { local.Id }),
-            "Missing ownership is recovered for matching IDs without deleting unrelated local profiles.");
-        var nextFeed = PortableConfiguration.Export(new Settings { Profiles = [first.Copy()], ActiveProfileId = first.Id });
-        var nextRefresh = ConfigurationSubscription.ApplySnapshot(recovered, ProfileTransfer.Parse(nextFeed.ToJsonString()), 0, DateTimeOffset.UtcNow);
-        Check(nextRefresh.Profiles.All(profile => profile.Id != local.Id) && nextRefresh.Profiles.Any(profile => profile.Id == "second"),
-            "Later refreshes remove adopted profiles absent from the feed while keeping unrelated local profiles.");
+        Reject(() => ConfigurationSubscription.ApplySnapshot(unowned, ProfileTransfer.Parse(collision.ToJsonString()), 0, DateTimeOffset.UtcNow));
         var badSubscription = (JsonObject)feed.DeepClone(); badSubscription["subscription"] = new JsonArray("invalid");
         Reject(() => ConfigurationSubscription.ApplySnapshot(subscribed, ProfileTransfer.Parse(badSubscription.ToJsonString()), 0, DateTimeOffset.UtcNow));
         var badBackups = (JsonObject)feed.DeepClone(); badBackups["failover"] = new JsonObject { ["mode"] = "SELECTED", ["profileIds"] = new JsonArray((JsonNode?)null) };
