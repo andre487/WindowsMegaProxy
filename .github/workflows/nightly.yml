@@ -66,6 +66,9 @@ jobs:
           WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
           WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
         run: uv run --locked --project scripts python scripts/package.py
+      - name: Build installed settings fixtures
+        shell: cmd
+        run: scripts\dotnet.cmd build tests\WindowsMegaProxy.UiChecks -c Release
       - name: Check installer and personal installation
         shell: cmd
         run: |
