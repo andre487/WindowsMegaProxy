@@ -64,7 +64,7 @@ public sealed partial class Engine
                 lastFailureCheck = default;
                 watchingFailures = true;
                 failoverStopping = new CancellationTokenSource();
-                failoverTask = MonitorFailoverAsync(requested, attempted, failoverStopping.Token);
+                failoverTask = MonitorFailoverAsync(requested, failoverStopping.Token);
             }
         }
         finally { lifecycle.Release(); }
@@ -95,8 +95,6 @@ public sealed partial class Engine
 
     private async Task<bool?> CheckCandidateAsync(Settings settings, CancellationToken token)
     {
-        // First-use SSH key verification stays in StartSelectedAsync; never send credentials before it.
-        if (settings.ActiveProfile is { Type: "SSH" } ssh && SshConfiguration.PublicKey(ssh).Length == 0) return null;
         var runtime = settings.Copy();
         var config = Configuration.Build(runtime, 1, "failover");
         config["inbounds"] = new JsonArray(); config.Remove("experimental");
@@ -141,9 +139,8 @@ public sealed partial class Engine
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return true; }
     }
 
-    private async Task MonitorFailoverAsync(Settings requested, HashSet<string> attempted, CancellationToken token)
+    private async Task MonitorFailoverAsync(Settings requested, CancellationToken token)
     {
-        var retried = new HashSet<string>();
         while (await failures.Reader.WaitToReadAsync(token).ConfigureAwait(false))
         {
             while (failures.Reader.TryRead(out _)) { }
@@ -154,17 +151,14 @@ public sealed partial class Engine
             {
                 if (!Running || !await ProxyFailedAsync(token).ConfigureAwait(false) || !await DirectAvailableAsync(token).ConfigureAwait(false)) continue;
                 var current = AppliedSettings!.Copy();
-                var candidates = new List<ProxyProfile>();
-                if (retried.Add(current.ActiveProfileId!)) candidates.Add(current.ActiveProfile!);
-                attempted.Add(current.ActiveProfileId!);
-                candidates.AddRange(FailoverPolicy.Candidates(requested, current.ActiveProfileId, attempted));
+                var candidates = new[] { current.ActiveProfile! }.Concat(
+                    FailoverPolicy.Candidates(requested, current.ActiveProfileId, new HashSet<string>()));
                 foreach (var candidate in candidates)
                 {
                     token.ThrowIfCancellationRequested();
                     var next = requested.Copy(); next.ActiveProfileId = candidate.Id;
                     try
                     {
-                        if (candidate.Type == "SSH" && SshConfiguration.PublicKey(candidate).Length == 0) continue;
                         bool? validatedHttp3 = await CheckCandidateAsync(next, token).ConfigureAwait(false);
                         changingProfile = true;
                         await StopSelectedAsync().ConfigureAwait(false);
@@ -180,7 +174,6 @@ public sealed partial class Engine
                     {
                         Log?.Invoke("Failover candidate could not be used; credentials and trust settings were preserved.");
                         if (candidate.Id == current.ActiveProfileId && error is not ProxyTransportException) break;
-                        attempted.Add(candidate.Id);
                     }
                     finally { changingProfile = false; }
                 }

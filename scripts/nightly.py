@@ -17,11 +17,11 @@ def api(path, data=None):
     command = ["gh", "api", f"repos/{REPO}/{path}"]
     if data is not None:
         command += ["--method", "POST", "--input", "-"]
-    return json.loads(sp.check_output(command, input=json.dumps(data) if data is not None else None, text=True))
+    return json.loads(sp.check_output(command, input=json.dumps(data) if data is not None else None, encoding="utf-8"))
 
 
 def git(*args):
-    return sp.check_output(["git", *args], text=True).strip()
+    return sp.check_output(["git", "-c", "i18n.logOutputEncoding=UTF-8", *args], encoding="utf-8").strip()
 
 
 def qualified(sha):
@@ -82,7 +82,7 @@ def main(action):
     commit = api("git/commits", dict(message="Publish Nightly " + sha, tree=tree, parents=[parent] if parent else []))["sha"]
     if parent:
         sp.run(["gh", "api", "--method", "PATCH", f"repos/{REPO}/git/refs/heads/{BRANCH}",
-                "--input", "-"], input=json.dumps(dict(sha=commit, force=False)), text=True, check=True)
+                "--input", "-"], input=json.dumps(dict(sha=commit, force=False)), encoding="utf-8", check=True)
     else:
         api("git/refs", dict(ref="refs/heads/" + BRANCH, sha=commit))
 

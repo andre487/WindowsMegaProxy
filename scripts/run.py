@@ -74,6 +74,28 @@ def stop_workspace_app(dev=True, workspace_only=True):
     raise RuntimeError("MegaProxy is still starting or has an open dialog. Close it and retry.")
 
 
+def _request_exit(window, pid, process):
+    deadline = time.monotonic() + 30
+    while True:
+        if kernel32.WaitForSingleObject(process, 0) == 0:
+            return False
+        owner = wt.DWORD()
+        user32.GetWindowThreadProcessId(window, ct.byref(owner))
+        if owner.value != pid:
+            raise RuntimeError("The MegaProxy window changed during shutdown. Retry the operation.")
+        reply = ct.c_size_t()
+        ct.set_last_error(0)
+        delivered = user32.SendMessageTimeoutW(window, 0x8487, 0, 0, 2, 1000, ct.byref(reply))
+        if delivered and reply.value == 0x487:
+            return True
+        error = ct.get_last_error()
+        if not delivered and error not in (0, 1460):
+            raise ct.WinError(error)
+        if time.monotonic() >= deadline:
+            raise RuntimeError("MegaProxy did not acknowledge the exit request within 30 seconds. Exit from its tray menu and retry.")
+        time.sleep(0.1)
+
+
 def _stop_windows(windows, dev, workspace_only):
     for window, pid in windows:
         process = kernel32.OpenProcess(0x1000 | 0x100000, False, pid)
@@ -87,10 +109,8 @@ def _stop_windows(windows, dev, workspace_only):
             if path.name.casefold() != (app_name(dev) + ".exe").casefold() or workspace_only and not path.is_relative_to(ROOT):
                 continue
             print(f"Stopping MegaProxy PID {pid} gracefully...", flush=True)
-            reply = ct.c_size_t()
-            user32.SendMessageTimeoutW(window, 0x8487, 0, 0, 2, 1000, ct.byref(reply))
-            if reply.value != 0x487:
-                raise RuntimeError("This older build needs a one-time Exit from its tray menu before updating.")
+            if not _request_exit(window, pid, process):
+                continue
             if kernel32.WaitForSingleObject(process, 30000) != 0:
                 raise RuntimeError("MegaProxy did not exit within 30 seconds. Finish the current operation and retry.")
         finally:

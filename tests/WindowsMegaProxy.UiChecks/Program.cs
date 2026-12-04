@@ -39,6 +39,10 @@ internal static partial class Program
         Assert(ReverseDns.Question(System.Net.IPAddress.Parse("192.0.2.1")) == "1.2.0.192.in-addr.arpa", "IPv4 PTR question reverses octets.");
         Assert(ReverseDns.Question(System.Net.IPAddress.IPv6Loopback).StartsWith("1.0.0.0.") &&
             ReverseDns.Question(System.Net.IPAddress.IPv6Loopback).EndsWith(".ip6.arpa"), "IPv6 PTR question reverses nibbles.");
+        var full = new ReverseDns();
+        for (int i = 0; i < 4097; i++)
+            full.Resolve($"10.0.{i / 256}.{i % 256}:443", _ => (null, 0));
+        full.Resolve("10.0.16.0:443", _ => throw new Exception("Negative PTR result lost at capacity."));
         var fixedCache = new ReverseDns();
         fixedCache.Resolve("192.0.2.2:443", Lookup, now);
         fixedCache.Resolve("192.0.2.2:80", Lookup, now.AddHours(23));

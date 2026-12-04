@@ -34,6 +34,20 @@ from service_control import require_production_stopped, stop_service
 
 
 class ToolsChecks(unittest.TestCase):
+    def test_exit_retries_busy_and_initializing_window(self):
+        def send(*args):
+            result = next(replies)
+            args[-1]._obj.value = result or 0
+            return result is not None
+
+        replies = iter([None, 0, 0x487])
+        with patch.object(dev_runner.kernel32, "WaitForSingleObject", return_value=258), \
+                patch.object(dev_runner.user32, "GetWindowThreadProcessId", side_effect=lambda _, pid: setattr(pid._obj, "value", 42)), \
+                patch.object(dev_runner.user32, "SendMessageTimeoutW", side_effect=send), \
+                patch.object(dev_runner.time, "sleep") as sleep:
+            self.assertTrue(dev_runner._request_exit(123, 42, 456))
+            self.assertEqual(sleep.call_count, 2)
+
     def test_openssh_install_is_required_and_errors_are_not_ignored(self):
         with patch("dependencies.Path.is_file", return_value=True), patch("dependencies.sp.run") as install:
             install_openssh()

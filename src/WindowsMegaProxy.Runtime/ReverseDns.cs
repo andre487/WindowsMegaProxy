@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -9,6 +10,7 @@ namespace WindowsMegaProxy;
 public sealed class ReverseDns(int cacheHours = 24)
 {
     private readonly ConcurrentDictionary<IPAddress, (string? Name, DateTimeOffset Expires)> cache = new();
+    private readonly Queue<IPAddress> insertionOrder = new();
     public string Resolve(string destination, Func<IPAddress, (string? Name, uint Ttl)>? query = null, DateTimeOffset? now = null)
     {
         int separator = destination.LastIndexOf(':');
@@ -18,9 +20,15 @@ public sealed class ReverseDns(int cacheHours = 24)
         {
             var result = (query ?? Query)(address);
             entry = (result.Name, time.AddSeconds(cacheHours > 0 ? cacheHours * 3600 : result.Name is null ? 3600 : result.Ttl));
-            if (cache.Count >= 4096)
-                foreach (var key in cache.Where(pair => pair.Value.Expires <= time).Select(pair => pair.Key).ToArray()) cache.TryRemove(key, out _);
-            if (cache.Count < 4096 || cache.ContainsKey(address)) cache[address] = entry;
+            lock (insertionOrder)
+            {
+                if (!cache.ContainsKey(address))
+                {
+                    if (insertionOrder.Count >= 4096) cache.TryRemove(insertionOrder.Dequeue(), out _);
+                    insertionOrder.Enqueue(address);
+                }
+                cache[address] = entry;
+            }
         }
         return entry.Name is null ? destination : entry.Name + destination[separator..];
     }
