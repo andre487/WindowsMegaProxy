@@ -15,8 +15,8 @@ does not remove antivirus checks.
 MegaProxy builds and signs its own `MegaProxy.Core.Stable.dll` and
 `MegaProxy.Core.Experimental.dll` from pinned upstream Go modules:
 
-- [Stable sing-box 1.14.4](https://github.com/SagerNet/sing-box/tree/v1.14.4).
-- [Experimental sing-box 1.15.0-alpha.13](https://github.com/SagerNet/sing-box/tree/v1.15.0-alpha.13).
+- [Stable sing-box 1.14.7](https://github.com/SagerNet/sing-box/tree/v1.14.7).
+- [Experimental sing-box 1.15.0-alpha.16](https://github.com/SagerNet/sing-box/tree/v1.15.0-alpha.16).
 
 Both DLLs are bundled with the application and installer. Module versions and
 checksums are recorded in `native/core`; these are MegaProxy builds, not official

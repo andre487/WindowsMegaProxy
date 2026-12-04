@@ -7,12 +7,12 @@ from pathlib import Path
 from common import SDK_VERSION, core_mirrors, download, extract, open_download
 from service_control import system_executable
 
-CORE_VERSION = "1.14.4"
-CORE_HASH = "99185d75d314a07dbba4a130c8ad986cbeb629a07927975636b341ca61f991df"
-H3_CORE_VERSION = "1.15.0-alpha.13"
-H3_CORE_HASH = "7cff6a39687a12d51b289bd57a203723629eb8fd42f6668601b4484456436bc9"
-CORE_ASSET_ID = 669527524
-H3_CORE_ASSET_ID = 669516594
+CORE_VERSION = "1.14.7"
+CORE_HASH = "61b1041bf371c8c275fca15987419110a1a4f4fae3221d89b40c6b4b84cb9924"
+H3_CORE_VERSION = "1.15.0-alpha.16"
+H3_CORE_HASH = "4956b86fab1e436e6eb079a39b99c077bf4db756275208295873fc734c4bfe68"
+CORE_ASSET_ID = 816863431
+H3_CORE_ASSET_ID = 817141437
 
 
 def install_openssh():
