@@ -15,8 +15,8 @@ sing-box: GPL-3.0-or-later. Each core directory includes Core-NOTICES.txt with
 the licenses of its embedded dependencies. MegaProxy builds its own DLLs from
 the pinned upstream modules; these are not official sing-box release binaries.
 The complete GPL-3.0 text is included in licenses/GPL-3.0.txt.
-Stable source: https://github.com/SagerNet/sing-box/tree/v1.14.4
-HTTP/3 source: https://github.com/SagerNet/sing-box/tree/v1.15.0-alpha.13
+Stable source: https://github.com/SagerNet/sing-box/tree/v1.14.7
+HTTP/3 source: https://github.com/SagerNet/sing-box/tree/v1.15.0-alpha.16
 Releases: https://github.com/SagerNet/sing-box/releases
 Build metadata: native/core/go.mod, native/core/experimental.mod and their checksums.
 The profile transport selects the DLL automatically. Each DLL contains its own Go runtime.

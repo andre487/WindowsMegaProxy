@@ -2,8 +2,8 @@
 
 The Windows host loads one Go DLL per process:
 
-- `MegaProxy.Core.Stable.dll`: sing-box 1.14.4.
-- `MegaProxy.Core.Experimental.dll`: sing-box 1.15.0-alpha.13, including HTTP/2 and HTTP/3 proxy transports.
+- `MegaProxy.Core.Stable.dll`: sing-box 1.14.7.
+- `MegaProxy.Core.Experimental.dll`: sing-box 1.15.0-alpha.16, including HTTP/2 and HTTP/3 proxy transports.
 
 Each DLL contains its own Go runtime. Switching versions starts a new host process;
 DLLs are never unloaded in a running process. The host isolates native failures
