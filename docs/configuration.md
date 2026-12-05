@@ -19,27 +19,20 @@ explicit selection for removal. Omitted proxy passwords, usernames and private k
 including independent jump credentials. Explicit empty strings also clear them. Export includes passwords and keys
 by default, with separate opt-out checkboxes. The file is not encrypted.
 
-Current TLS fingerprint, local-network bypass and log size are exported as
-`tls.fingerprint`, `routing.bypassLocalNetworks` and `diagnosticLogLimitMb`.
-Older `windows` aliases are accepted when the common field is absent. Common fields
-take precedence; exports never write stale duplicate aliases.
+Windows writes its HTTPS/TCP fingerprint to `windows.tls.fingerprint`. Values
+are `DEFAULT` (currently desktop Firefox), `CHROME`, `FIREFOX`, `EDGE` and
+`RANDOMIZED`. An explicit selection stays fixed when the default changes.
+On import, the Windows group takes precedence over legacy `tls.fingerprint`
+and the older flat `windows.tlsFingerprint` alias. Older Android-suffixed
+identifiers map to their desktop browser equivalents. Android-specific groups
+do not configure Windows. Local-network bypass and log size use the common
+`routing.bypassLocalNetworks` and `diagnosticLogLimitMb` fields.
 
-| Shared TLS identifier | Windows HTTPS/TCP preset |
-| --- | --- |
-| DEFAULT | CHROME_ANDROID currently; follows future default changes |
-| CHROME_ANDROID | sing-box chrome |
-| FIREFOX_ANDROID | sing-box firefox |
-| EDGE_ANDROID | sing-box edge |
-| RANDOMIZED | sing-box randomized |
-
-These are preset mappings, not identical Android TLS handshakes. Legacy lowercase
-Windows names for these presets are migrated. Other presets, including CUSTOM,
-SAMSUNG_INTERNET, YANDEX_BROWSER and old Safari/iOS/native choices, reset to DEFAULT.
 Import warns about unsupported fingerprints. HTTP/3 uses the native core's QUIC
 fingerprint; TCP presets do not customize QUIC. Custom JA3 is not supported.
 `preferHttp2`/`preferHttp3` remain per-proxy transport preferences.
 
-Global `ssh.fingerprint` applies to both SSH hops when supplied; otherwise the
+Global `windows.ssh.fingerprint` (legacy `ssh.fingerprint` on import) applies to both SSH hops when supplied; otherwise the
 profile's `proxy.sshProfile` is used. Supported identifiers are DEFAULT,
 OPENSSH_TERMUX, CONNECTBOT, JUICESSH and TERMIUS_ANDROID. `ssh.authMode` supports
 AUTO, PASSWORD_ONLY and KEY_ONLY. Session rotation/channel/keepalive options are

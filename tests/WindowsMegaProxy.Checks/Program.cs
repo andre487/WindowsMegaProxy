@@ -360,7 +360,7 @@ File.WriteAllText("artifacts/http3-test-config.json", h3Config.ToJsonString(Conf
 h3Profile.Proxy["type"] = "HTTPS"; h3Profile.Proxy["preferHttp3"] = true;
 Assert(Configuration.RequiresHttp3(h3Settings) && h3Profile.PreferHttp3, "HTTPS preference selects the HTTP/3 transport.");
 var h3Restored = PortableConfiguration.Import(PortableConfiguration.Export(h3Settings, true).ToJsonString(), new Settings());
-Assert(h3Restored.ActiveProfile!.PreferHttp3 && h3Restored.TlsFingerprint == "CHROME_ANDROID", "Preserve the shared preferHttp3 flag and Windows fingerprint.");
+Assert(h3Restored.ActiveProfile!.PreferHttp3 && h3Restored.TlsFingerprint == "CHROME", "Preserve the shared preferHttp3 flag and Windows fingerprint.");
 Assert(h3Restored.ActiveProfile.PreferHttp2, "Legacy H3 preference enables the H2 + H3 level.");
 var h2Settings = h3Settings.Copy();
 var h2Profile = h2Settings.ActiveProfile!;

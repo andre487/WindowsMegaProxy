@@ -590,10 +590,10 @@ internal static partial class Program
             Assert(ProfileAppearance.Country("DE").Name == "Germany", "Country labels follow the selected application language.");
             Assert(((Button)window.FindName("ConnectButton")).Content as string == "Connect", "Runtime button labels switch to English.");
             var fingerprints = (ComboBox)window.FindName("TlsFingerprintBox");
-            Assert(((ComboBoxItem)fingerprints.Items[0]).Content as string == "Default (Chrome)", "Default fingerprint uses its display name without inner padding spaces.");
+            Assert(((ComboBoxItem)fingerprints.Items[0]).Content as string == "Default (Firefox)", "Default fingerprint uses its display name without inner padding spaces.");
             fingerprints.SelectedIndex = 1;
             Layout(window);
-            Assert(saved[^1].TlsFingerprint == "CHROME_ANDROID", "TCP fingerprint autosaves.");
+            Assert(saved[^1].TlsFingerprint == "CHROME", "TCP fingerprint autosaves.");
             var bootstrapDns = (ComboBox)window.FindName("BootstrapDnsBox");
             bootstrapDns.SelectedIndex = 3;
             Layout(window);

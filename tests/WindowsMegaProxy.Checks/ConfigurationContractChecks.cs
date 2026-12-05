@@ -48,32 +48,45 @@ internal static class ConfigurationContractChecks
         Check(!PortableConfiguration.Import(ipv6Document.ToJsonString(), original).SystemAllowIpv6, "Explicit false replaces global IPv6 permission.");
         original.SystemAllowIpv6 = false;
         var document = PortableConfiguration.Export(original);
+        var legacyDefault = (JsonObject)document.DeepClone();
+        legacyDefault["windows"]!.AsObject().Remove("tls");
+        legacyDefault["tls"] = new JsonObject { ["fingerprint"] = "DEFAULT" };
+        var migratedDefault = PortableConfiguration.Import(legacyDefault.ToJsonString(), new Settings { TlsFingerprint = "CHROME" });
+        Check(migratedDefault.TlsFingerprint == "DEFAULT" &&
+            PortableConfiguration.Export(migratedDefault)["windows"]!["tls"]!["fingerprint"]!.ToString() == "DEFAULT" &&
+            Configuration.Build(migratedDefault, 1, "test")["outbounds"]![0]!["tls"]!["utls"]!["fingerprint"]!.ToString() == "firefox",
+            "Legacy Default remains Default on export and resolves to Firefox only in the core configuration.");
         foreach (var (portable, native) in new[] { ("CHROME_ANDROID", "chrome"), ("FIREFOX_ANDROID", "firefox"), ("EDGE_ANDROID", "edge"), ("RANDOMIZED", "randomized") })
         {
-            document["tls"]!["fingerprint"] = portable;
+            document["windows"]!["tls"]!["fingerprint"] = portable;
             var settings = PortableConfiguration.Import(document.ToJsonString(), new Settings());
             Check(Configuration.Build(settings, 1, "test")["outbounds"]![0]!["tls"]!["utls"]!["fingerprint"]!.ToString() == native, "Imported supported fingerprint reaches the core.");
         }
         foreach (string unsupported in new[] { "CUSTOM", "SAMSUNG_INTERNET", "YANDEX_BROWSER", "future" })
         {
-            document["tls"]!["fingerprint"] = unsupported;
+            document["windows"]!["tls"]!["fingerprint"] = unsupported;
             var review = new ImportReview(ProfileTransfer.Parse(document.ToJsonString()), original);
             Check(review.UnsupportedOptions.Contains(ConfigurationFields.FingerprintWarning), "Unsupported fingerprints produce an explicit notice.");
             Check(review.Apply(new HashSet<string>(), true, new HashSet<string>()).TlsFingerprint == "DEFAULT", "Unsupported fingerprints reset instead of retaining an old preset.");
         }
-        document["tls"]!["fingerprint"] = "FIREFOX_ANDROID";
+        document["windows"]!.AsObject().Remove("tls");
+        document["tls"] = new JsonObject { ["fingerprint"] = "FIREFOX_ANDROID" };
         document["windows"]!["tlsFingerprint"] = "chrome";
         document["windows"]!["logSizeMb"] = 99;
         document["diagnosticLogLimitMb"] = 7;
         var imported = PortableConfiguration.Import(document.ToJsonString(), new Settings());
-        Check(imported.TlsFingerprint == "FIREFOX_ANDROID" && imported.LogSizeMb == 7, "Common values take precedence over legacy Windows aliases.");
+        Check(imported.TlsFingerprint == "FIREFOX" && imported.LogSizeMb == 7, "Common values take precedence over legacy Windows aliases.");
         Check(imported.TunMtu == 1400 && imported.TrafficUnits == "SI", "MTU and traffic units survive transfer.");
         imported.TlsFingerprint = "EDGE_ANDROID"; imported.BypassLan = false; imported.LogSizeMb = 12;
         var exported = PortableConfiguration.Export(imported);
-        Check(exported["tls"]!["fingerprint"]!.ToString() == "EDGE_ANDROID" && exported["windows"]!["tlsFingerprint"] is null && exported["diagnosticLogLimitMb"]!.GetValue<int>() == 12 && !exported["routing"]!["bypassLocalNetworks"]!.GetValue<bool>(), "Export writes current common values without stale aliases.");
+        Check(exported["tls"] is null && exported["windows"]!["tls"]!["fingerprint"]!.ToString() == "EDGE" && exported["windows"]!["tlsFingerprint"] is null && exported["diagnosticLogLimitMb"]!.GetValue<int>() == 12 && !exported["routing"]!["bypassLocalNetworks"]!.GetValue<bool>(), "Export writes current common values without stale aliases.");
         var unchanged = new ImportReview(ProfileTransfer.Parse(document.ToJsonString()), new Settings { Profiles = [profile], ActiveProfileId = profile.Id })
             .Apply(new HashSet<string>(), false, new HashSet<string>());
         Check(unchanged.TunMtu == 1500 && unchanged.TrafficUnits == "IEC", "Declining global import preserves local MTU and units.");
+        document["windows"]!["tls"] = new JsonObject { ["fingerprint"] = "EDGE" };
+        document["android"] = new JsonObject { ["tls"] = new JsonObject { ["fingerprint"] = "CUSTOM" } };
+        Check(PortableConfiguration.Import(document.ToJsonString(), new Settings()).TlsFingerprint == "EDGE", "Windows TLS takes precedence over legacy and Android settings.");
+        Check(Configuration.ResolveTlsFingerprint("DEFAULT") == "firefox", "Default resolves to Firefox.");
         document["windows"]!["version"] = 2;
         document["windows"]!["appUpdatesThroughProxy"] = true;
         document["windows"]!["automaticAppUpdates"] = false;
@@ -98,7 +111,7 @@ internal static class ConfigurationContractChecks
         feed["windows"]!["defaultAction"] = "proxy";
         feed["windows"]!["autoConnect"] = true;
         feed["windows"]!["launchAtSignIn"] = true;
-        feed["tls"]!["fingerprint"] = "CUSTOM";
+        feed["windows"]!["tls"]!["fingerprint"] = "CUSTOM";
         var refreshed = ConfigurationSubscription.ApplySnapshot(original, ProfileTransfer.Parse(feed.ToJsonString()), 0, DateTimeOffset.UtcNow);
         Check(refreshed.DefaultAction == "system" && refreshed.ActiveProfileId is null && !refreshed.AutoConnect && refreshed.LaunchAtSignIn is null, "Subscription cannot change local connection intent or startup.");
         Check(ConfigurationSubscription.Status(refreshed) == "Updated with warnings" && refreshed.TlsFingerprint == "DEFAULT", "Subscription records normalization warnings.");

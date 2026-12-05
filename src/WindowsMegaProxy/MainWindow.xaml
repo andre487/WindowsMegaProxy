@@ -1188,13 +1188,13 @@
                                                 Tag="DEFAULT" />
                                             <ComboBoxItem
                                                 Content="Chrome"
-                                                Tag="CHROME_ANDROID" />
+                                                Tag="CHROME" />
                                             <ComboBoxItem
                                                 Content="Firefox"
-                                                Tag="FIREFOX_ANDROID" />
+                                                Tag="FIREFOX" />
                                             <ComboBoxItem
                                                 Content="Edge"
-                                                Tag="EDGE_ANDROID" />
+                                                Tag="EDGE" />
                                             <ComboBoxItem
                                                 Content="{DynamicResource &quot;Randomized&quot;}"
                                                 Tag="RANDOMIZED" />

@@ -12,10 +12,10 @@ public static class ConfigurationFields
 
     public static string NormalizeFingerprint(string value) => value.ToUpperInvariant() switch
     {
-        "CHROME" or "ANDROID" => "CHROME_ANDROID",
-        "FIREFOX" => "FIREFOX_ANDROID",
-        "EDGE" => "EDGE_ANDROID",
-        "DEFAULT" or "CHROME_ANDROID" or "FIREFOX_ANDROID" or "EDGE_ANDROID" or "RANDOMIZED" => value.ToUpperInvariant(),
+        "CHROME_ANDROID" or "ANDROID" => "CHROME",
+        "FIREFOX_ANDROID" => "FIREFOX",
+        "EDGE_ANDROID" => "EDGE",
+        "DEFAULT" or "CHROME" or "FIREFOX" or "EDGE" or "RANDOMIZED" => value.ToUpperInvariant(),
         _ => "DEFAULT"
     };
 
@@ -72,7 +72,13 @@ public static class ConfigurationFields
             }
             else
             {
-                Keep(windows, "version defaultAction bypassLocalNetworks autoConnect resetExistingTcpConnections logSizeMb reverseDnsCacheHours resolveConnectionHosts showAllConnections language theme alwaysMinimizeToTray tlsFingerprint blockDisabledIpv6 coreLogLevel bootstrapDnsProvider launchAtSignIn rules tunMtu trafficUnits automaticAppUpdates appUpdatesThroughProxy");
+                Keep(windows, "version tls ssh defaultAction bypassLocalNetworks autoConnect resetExistingTcpConnections logSizeMb reverseDnsCacheHours resolveConnectionHosts showAllConnections language theme alwaysMinimizeToTray tlsFingerprint blockDisabledIpv6 coreLogLevel bootstrapDnsProvider launchAtSignIn rules tunMtu trafficUnits automaticAppUpdates appUpdatesThroughProxy");
+                Tls(windows);
+                if (windows["ssh"] is JsonObject windowsSsh)
+                {
+                    Keep(windowsSsh, "fingerprint");
+                    Fingerprint(windowsSsh, "fingerprint", true);
+                }
                 Fingerprint(windows, "tlsFingerprint");
             }
         }
@@ -88,7 +94,13 @@ public static class ConfigurationFields
                 }
                 Keep(profile, "id name color countryCode proxy tls dns routing windows");
                 if (profile["routing"] is JsonObject profileRouting) Keep(profileRouting, "allowIpv6");
-                Tls(profile);
+                // Profile TLS belongs to the portable schema and keeps its portable identifiers.
+                if (profile["tls"] is JsonObject profileTls)
+                {
+                    Tls(profile);
+                    if (profileTls["fingerprint"]?.GetValue<string>() is "CHROME" or "FIREFOX" or "EDGE")
+                        profileTls["fingerprint"] = profileTls["fingerprint"]!.GetValue<string>() + "_ANDROID";
+                }
                 if (profile["dns"] is JsonObject dns) Keep(dns, "provider customDohUrl");
                 if (profile["windows"] is JsonObject options) Keep(options, "sshHostKey sshJumpHostKey colorMode");
             }

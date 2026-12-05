@@ -106,7 +106,12 @@ public static class PortableConfiguration
                     if (windows.ContainsKey("rules")) candidate.Rules = windows["rules"]!.Deserialize<List<RoutingRule>>(PortableOptions) ?? throw Invalid(Ui.T("Invalid Windows rules."));
                 }
             }
-            if (root["tls"]?["fingerprint"] is { } fingerprint)
+            if (root["windows"]?["ssh"]?["fingerprint"] is { } windowsSshFingerprint)
+            {
+                candidate.SharedOptions["ssh"] ??= new JsonObject();
+                candidate.SharedOptions["ssh"]!["fingerprint"] = windowsSshFingerprint.DeepClone();
+            }
+            if ((root["windows"]?["tls"]?["fingerprint"] ?? root["tls"]?["fingerprint"]) is { } fingerprint)
             {
                 string value = ConfigurationFields.NormalizeFingerprint(fingerprint.GetValue<string>());
                 if (Configuration.TlsFingerprints.Contains(value)) candidate.TlsFingerprint = value;
@@ -171,7 +176,14 @@ public static class PortableConfiguration
         windows.Remove("tlsFingerprint");
         windows.Remove("logSizeMb");
         windows.Remove("bypassLocalNetworks");
-        result["tls"] = new JsonObject { ["fingerprint"] = ConfigurationFields.NormalizeFingerprint(settings.TlsFingerprint) };
+        result.Remove("tls");
+        windows.Remove("ssh");
+        if (result["ssh"] is JsonObject ssh && ssh.Remove("fingerprint", out var sshFingerprint))
+        {
+            windows["ssh"] = new JsonObject { ["fingerprint"] = sshFingerprint };
+            if (ssh.Count == 0) result.Remove("ssh");
+        }
+        windows["tls"] = new JsonObject { ["fingerprint"] = ConfigurationFields.NormalizeFingerprint(settings.TlsFingerprint) };
         result["diagnosticLogLimitMb"] = settings.LogSizeMb;
         result["routing"] = new JsonObject { ["bypassLocalNetworks"] = settings.BypassLan, ["systemAllowIpv6"] = settings.SystemAllowIpv6 };
         result["windows"] = windows;

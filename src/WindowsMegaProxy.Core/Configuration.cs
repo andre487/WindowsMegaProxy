@@ -102,11 +102,11 @@ public static class Configuration
     public static readonly string[] DirectProcessNames = ["WindowsMegaProxy.Core.exe", "WindowsMegaProxy.Dev.Core.exe", "WindowsMegaProxy.exe", "WindowsMegaProxy.Service.exe", "WindowsMegaProxy.Dev.exe", "WindowsMegaProxy.Dev.Service.exe", "WindowsMegaProxy.Diagnostics.exe"];
     public const string CoreVersion = "1.14.7";
     public const string Http3CoreVersion = "1.15.0-alpha.16";
-    public const string DefaultTlsFingerprint = "CHROME_ANDROID";
-    public static readonly string[] TlsFingerprints = ["DEFAULT", "CHROME_ANDROID", "FIREFOX_ANDROID", "EDGE_ANDROID", "RANDOMIZED"];
+    public const string DefaultTlsFingerprint = "FIREFOX";
+    public static readonly string[] TlsFingerprints = ["DEFAULT", "CHROME", "FIREFOX", "EDGE", "RANDOMIZED"];
     public static string ResolveTlsFingerprint(string value) => ConfigurationFields.NormalizeFingerprint(value) switch
     {
-        "FIREFOX_ANDROID" => "firefox", "EDGE_ANDROID" => "edge", "RANDOMIZED" => "randomized", _ => "chrome"
+        "CHROME" => "chrome", "EDGE" => "edge", "RANDOMIZED" => "randomized", _ => "firefox"
     };
     public static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     public static void ValidateCoreLogLevel(string value)
