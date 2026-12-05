@@ -231,8 +231,9 @@ def check(setup, logs, destination, data, *, fresh=False):
         assert product_version(destination / "WindowsMegaProxy.exe").split("+", 1)[0] == "0.0.0"
         with sp.Popen([str(destination / "WindowsMegaProxy.exe")]) as application:
             assert application.wait(timeout=30) == 0, "The launcher must hand off before starting the old UI or TUN."
-        wait_until(lambda: product_version(destination / "WindowsMegaProxy.exe").split("+", 1)[0] == version() and bool(workspace_windows("MegaProxy")) and cleaned(),
+        wait_until(lambda: bool(workspace_windows("MegaProxy")) and cleaned(),
                    "The next-start update did not install and reopen the application.", 180)
+        assert product_version(destination / "WindowsMegaProxy.exe").split("+", 1)[0] == version(), "The reopened client must have the target version."
         assert pending() is None
         verify_settings()
         stop_workspace_app(dev=False, workspace_only=False)
@@ -339,8 +340,9 @@ def check(setup, logs, destination, data, *, fresh=False):
         assert personal_pending["When"] == "launch" and personal_pending["Version"] == version(), "Personal update status must be readable from HKCU."
         assert pending() is None, "Personal scheduling must not write system update status."
         sp.run([str(personal_home / "WindowsMegaProxy.Launcher.exe")], check=True, timeout=30)
-        wait_until(lambda: product_version(personal_root / "WindowsMegaProxy.exe").split("+", 1)[0] == version() and bool(workspace_windows("MegaProxy")) and
+        wait_until(lambda: bool(workspace_windows("MegaProxy")) and
                    not (personal_root / "update/worker").exists(), "The personal scheduled launcher did not apply its next-start update.", 180)
+        assert product_version(personal_root / "WindowsMegaProxy.exe").split("+", 1)[0] == version(), "The reopened client must have the target version."
         dotnet("run", "--project", "tests/WindowsMegaProxy.UiChecks", "-c", "Release", "--no-build", "--", "--user-settings-check", "verify")
         assert service_state("WindowsMegaProxy") is None and pending() is None
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\WindowsMegaProxy\UserInstallation") as registration:
