@@ -1,3 +1,3 @@
-# Nightly 0.6.0.93
+# Nightly 0.7.0.94
 
-- Use Windows fingerprint settings and default to desktop Firefox (#93) (d7f63dc)
+- Prepare v0.7.0 (#94) (70a6a3d)
