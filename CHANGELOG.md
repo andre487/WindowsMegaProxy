@@ -1,3 +1,3 @@
-# Nightly 0.7.0.95
+# Nightly 0.7.0.96
 
-- Bump github.com/klauspost/compress from 1.19.1 to 1.20.2 in /native/core (#96) (bf4502d)
+- Bump github.com/klauspost/compress in /native/diagnostics (#95) (5c583e1)
