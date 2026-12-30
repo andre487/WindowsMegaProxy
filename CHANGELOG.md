@@ -1,3 +1,3 @@
-# Nightly 0.7.0.96
+# Nightly 0.7.0.97
 
-- Bump github.com/klauspost/compress in /native/diagnostics (#95) (5c583e1)
+- Bump github.com/andybalholm/brotli in /native/diagnostics (#97) (ffd720f)
